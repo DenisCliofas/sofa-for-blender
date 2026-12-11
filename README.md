@@ -2,7 +2,7 @@
 
 Run interactive SOFA soft-body simulations inside Blender.
 
-[Download 0.6.0 RC 1](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1) · [Watch the demo](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-demo.mp4) · [User guide](docs/user-guide.md)
+[Download 0.6.0 RC 1](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1) · [Watch the showcase](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-showcase.mp4) · [User guide](docs/user-guide.md)
 
 ## Requirements
 
@@ -48,7 +48,7 @@ The demo uses the core setup above. See the [user guide](docs/user-guide.md) for
 - **Interactive tissue demos.** Show how tissue responds when a tool grabs, cuts, or punctures it.
 - **Animation and rendering.** Record a deformation or cut, then scrub it on Blender’s timeline and render it from different angles.
 
-![A recorded SOFA cut playing back in Blender’s viewport](docs/media/blender-viewport.jpg)
+![A refined cut through a silicone tissue phantom, shown in Blender’s viewport with the SOFA Timeline panel](docs/media/showcase-viewport.jpg)
 
 ## License and credit
 
