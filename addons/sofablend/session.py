@@ -19,6 +19,26 @@ from .scene_build import (
 
 active = None
 status = ""
+last_failure = ""
+
+
+def remember_failure(error, solver=None):
+    global status, last_failure
+    status = str(error).split("\n", 1)[0] or type(error).__name__
+    lines = ["SOFA for Blender failure", f"Blender {bpy.app.version_string}", status]
+    if solver is not None:
+        scope = "Timeline bake" if solver.timeline else "Live preview"
+        dt = solver.interval / solver.count
+        lines.extend((
+            f"Mode: {scope}",
+            f"SOFA Python: {solver.backend.python_version}",
+            f"Completed: {solver.steps} steps ({solver.steps * dt:.4f} s simulated)",
+            f"During: {solver.step_activity}",
+            f"Time step: {dt:.6g} s × {solver.count}",
+            f"Last completed update: {solver.update_ms:.2f} ms, SOFA {solver.solve_ms:.2f} ms",
+            f"Last completed constraint solve: {solver.contact_iterations}/{solver.contact_limit} iterations",
+        ))
+    last_failure = "\n".join(lines)
 
 
 class Session:
@@ -56,6 +76,8 @@ class Session:
         self.steps = 0
         self.recording = None
         self.solve_ms = self.transfer_ms = self.write_ms = 0.0
+        self.update_ms = self.prepare_ms = self.record_ms = 0.0
+        self.step_activity = "Preparing first update"
         self.contact_iterations = 0
         self.removed_tets = 0
         self.refined_tets = 0
@@ -82,6 +104,9 @@ class Session:
             raise
 
     def step(self, *, defer_refinement=False, depsgraph=None):
+        if self.pending_cut is None:
+            self.step_started = time.perf_counter()
+            self.step_activity = "Preparing update"
         for body in self.bodies:
             cut_surface = self.cut_surfaces.get(body.obj)
             expected = cut_surface[0] if cut_surface is not None else body.mesh
@@ -106,7 +131,6 @@ class Session:
                 finish_stitches(completed)
         centers = [sphere_center(obj, self.scale, depsgraph) for obj, _ in self.spheres]
         poses = [rigid_pose(world_matrix(obj, depsgraph), self.scale) for obj, _ in self.rigids]
-        start = time.perf_counter()
         commands = self.interaction.commands(self.scene.sofablend.grasp_stiffness)
         commands["needle_holds"] = self.needles.commands(self.interaction.positions)
         commands["planes"] = [plane_pose(obj, self.scale, depsgraph) for obj in self.planes]
@@ -116,6 +140,18 @@ class Session:
                                  "closed": grasper.sofablend_grasper_closed}
                                 for jaw, grasper, vertices in self.box_jaws]
         refined = bool(commands["refined_cuts"])
+        actions = (
+            ("refined cut", refined),
+            ("cut stroke", any(entry["body"] is not None for entry in commands["cuts"])),
+            ("blade sweep", any(entry["body"] is None for entry in commands["cuts"])),
+            ("melting sphere", commands["melts"]),
+            ("probe contact", commands["probe"] is not None),
+            ("grip", commands["holds"]),
+            ("needle grip", commands["needle_holds"]),
+        )
+        self.step_activity = ", ".join(name for name, enabled in actions if enabled) or "Physics update"
+        start = time.perf_counter()
+        self.prepare_ms = (start - self.step_started) * 1000
         self.backend.begin_step(centers, poses, self.count, commands)
         if refined and defer_refinement:
             self.cut_notice = ""
@@ -127,8 +163,6 @@ class Session:
     def apply_step(self, start, *, refined):
         positions, reply = self.backend.finish_step()
         after_step = time.perf_counter()
-        self.solve_ms = reply["solve_ms"]
-        self.contact_iterations = reply["contact_iterations"]
         if self.timeline and reply["cuts"]:
             raise RuntimeError("Timeline cache requires fixed topology. Turn off the Blade and Melting Sphere before baking.")
         self.interaction.update_positions(positions, reply["added"])
@@ -142,10 +176,16 @@ class Session:
         else:
             self.write_live_meshes(positions)
         self.steps += self.count
+        after_write = time.perf_counter()
         if self.recording is not None:
             self.recording.sample(topology_changed=bool(reply["cuts"]))
+        complete = time.perf_counter()
+        self.solve_ms = reply["solve_ms"]
+        self.contact_iterations = reply["contact_iterations"]
         self.transfer_ms = max(0.0, (after_step - start) * 1000 - self.solve_ms)
-        self.write_ms = (time.perf_counter() - after_step) * 1000
+        self.write_ms = (after_write - after_step) * 1000
+        self.record_ms = (complete - after_write) * 1000 if self.recording is not None else 0.0
+        self.update_ms = (complete - self.step_started) * 1000
 
     def write_live_meshes(self, positions):
         first = 0
@@ -255,7 +295,6 @@ def redraw():
 
 
 def tick():
-    global status
     if active is None:
         return None
     if active.paused:
@@ -273,7 +312,7 @@ def tick():
         return max(0.001, active.interval - (time.perf_counter() - begin))
     except Exception as error:
         traceback.print_exc()
-        status = str(error).splitlines()[0]
+        remember_failure(error, active)
         stop(from_timer=True)
         return None
 

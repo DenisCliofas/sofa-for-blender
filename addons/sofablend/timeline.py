@@ -162,6 +162,7 @@ class SOFABLEND_OT_bake_timeline(bpy.types.Operator):
                 and bool(context.scene.sofablend.bodies))
 
     def execute(self, context):
+        bake = None
         try:
             bake = TimelineBake(context)
             try:
@@ -171,7 +172,8 @@ class SOFABLEND_OT_bake_timeline(bpy.types.Operator):
             finally:
                 bake.close()
         except (OSError, RuntimeError, ValueError) as error:
-            self.report({"ERROR"}, str(error).splitlines()[0])
+            session.remember_failure(error, bake.solver if bake is not None else None)
+            self.report({"ERROR"}, session.status)
             return {"CANCELLED"}
         self.report({"INFO"}, f"Baked frames {bake.start}–{bake.end} for {len(bake.outputs)} SOFA meshes")
         return {"FINISHED"}
@@ -183,7 +185,8 @@ class SOFABLEND_OT_bake_timeline(bpy.types.Operator):
                 bpy.ops.screen.animation_cancel(restore_frame=False)
             self.bake = TimelineBake(context)
         except (OSError, RuntimeError, ValueError) as error:
-            self.report({"ERROR"}, str(error).splitlines()[0])
+            session.remember_failure(error)
+            self.report({"ERROR"}, session.status)
             return {"CANCELLED"}
         self.wm = context.window_manager
         self.timer = self.wm.event_timer_add(0.01, window=context.window)
@@ -206,8 +209,9 @@ class SOFABLEND_OT_bake_timeline(bpy.types.Operator):
                     self.report({"INFO"}, f"Baked frames {self.bake.start}–{self.bake.end}")
                     return {"FINISHED"}
             except (OSError, RuntimeError, ValueError) as error:
+                session.remember_failure(error, self.bake.solver)
                 self.close()
-                self.report({"ERROR"}, str(error).splitlines()[0])
+                self.report({"ERROR"}, session.status)
                 return {"CANCELLED"}
             session.redraw()
         return {"RUNNING_MODAL"}

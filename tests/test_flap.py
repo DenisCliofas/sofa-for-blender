@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import bpy
 from mathutils import Matrix
@@ -144,6 +145,24 @@ def test():
     assert not bpy.app.timers.is_registered(session.tick)
     assert np.array_equal(positions(flap), rest)
     assert sphere.matrix_basis == sphere_basis
+
+    session.play(context, use_timer=False)
+    assert session.tick() is not None
+    current = session.active
+    assert current.update_ms > 0 and current.prepare_ms >= 0 and current.record_ms == 0
+    completed = current.steps
+    current.interaction.queue_cut(0, [
+        [(-.004, -.013, .006), (-.004, -.013, -.004)],
+        [(-.004, .013, .006), (-.004, .013, -.004)],
+    ])
+    error = RuntimeError("SOFA returned non-finite vertex positions on 'SOFA Flap'")
+    with patch.object(current.backend, "finish_step", side_effect=error):
+        assert session.tick() is None
+    assert session.active is None and np.array_equal(positions(flap), rest)
+    assert "SOFA Flap" in session.last_failure
+    assert f"Completed: {completed} steps" in session.last_failure
+    assert "During: cut stroke" in session.last_failure
+    assert bpy.ops.sofablend.copy_failure.poll()
     scene.sofablend.bodies[0].kind = "RIGID"
     check_tabs(context)
 

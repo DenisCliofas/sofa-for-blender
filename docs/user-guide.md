@@ -144,7 +144,9 @@ Keep simulation objects in Object Mode while the preview is active. Saving, swit
 
 ## Preview performance
 
-**Debug** (the terminal icon beside **Timeline**) shows SOFA compute, transfer, Blender mesh write, the real-time budget per update, and the highest constraint iteration count across that update's physics steps. The time budget equals **Time Step × Steps per Update**.
+**Debug** (the terminal icon beside **Timeline**) shows the update time alongside its simulated time budget. It breaks out tool preparation, SOFA compute, transfer and waiting, Blender mesh writes, and cache recording when active. It also shows the highest constraint iteration count across that update's physics steps. The time budget equals **Time Step × Steps per Update**. During an asynchronous refined cut, transfer and waiting includes the time until Blender collects the worker reply.
+
+After a simulation failure, use **Debug → Copy Last Error** to capture the error, the last completed step count, and tool activity during the failed update. If SOFA returned invalid coordinates, the report identifies the affected mesh and the first invalid vertex index. Include the report and the steps that led to the error when filing an issue.
 
 - In **Physics → Time & Gravity**, the defaults are a **Time Step** of `0.006` s and **Steps per Update** of `2`. The 12 ms simulation interval and short batch balance simulated progress with viewport responsiveness. Use a smaller time step if your scene needs finer contact sampling. A scene with explicitly saved settings keeps those values.
 - In **Physics → Contact Solver**, **Max Iterations** caps the contact work per physics step. Lowering the cap helps when the solver would otherwise exceed it. **Tolerance (10^n)** controls how early the solver can stop. For example, `-6` is looser than the default `-8`. Looser tolerance or a lower cap can reduce contact accuracy. Stop and start the preview to apply solver changes.
@@ -178,6 +180,14 @@ blender --background --factory-startup --python-exit-code 1 --python tests/test_
 blender --background --factory-startup --python-exit-code 1 --python tests/test_interaction.py
 blender --background --factory-startup --python-exit-code 1 --python tests/test_cutting.py
 blender --command extension build --source-dir addons/sofablend --output-dir dist
+```
+
+### Benchmark the preview
+
+Run the flap benchmark with the same runtime setup as the headless tests. It reports median and 95th-percentile update times for free motion, sphere contact, and motion after a cut, along with the time of the cut itself.
+
+```powershell
+blender --background --factory-startup --python-exit-code 1 --python tests/benchmark_simulation.py
 ```
 
 The [design document](../instructions/design_document.md) describes subsequent milestones for puncturing and suturing.

@@ -5,6 +5,16 @@ from topology import boundary_triangles, cell_bounds, sphere_hits, triangle_hits
 from server.scene_build import SofaScene
 
 
+def require_finite(positions, name, role, ids=None):
+    finite = np.isfinite(positions)
+    if finite.all():
+        return
+    bad = np.flatnonzero(~finite.all(axis=1))
+    first = int(ids[bad[0]] if ids is not None else bad[0])
+    raise RuntimeError(f"SOFA returned non-finite {role} positions on {name!r} "
+                       f"({len(bad)} invalid vertices, first index {first})")
+
+
 def pair_attachments(spec):
     from scipy.spatial import cKDTree
 
@@ -224,16 +234,15 @@ class CuttingScene:
             count = self.original_counts[index]
             ids = self.indices[index]
             positions = outputs[0].position.array()
-            if not np.isfinite(positions).all():
-                raise RuntimeError("SOFA returned non-finite vertex positions")
+            body = self.bodies[index]
+            require_finite(positions, body.get("mesh_name", f"Body {index + 1}"), "vertex", ids)
             original = ids < count
             buffer[offset + ids[original]] = positions[original]
             if not original.all():
                 added.append({"body": index, "indices": ids[~original].tolist(), "positions": positions[~original].tolist()})
             if len(outputs) == 2:
                 render = outputs[1].position.array()
-                if not np.isfinite(render).all():
-                    raise RuntimeError("SOFA returned non-finite render positions")
+                require_finite(render, body.get("render_name", f"Body {index + 1}"), "render")
                 buffer[offset + count:offset + count + len(render)] = render
         return added
 

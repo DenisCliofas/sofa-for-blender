@@ -10,10 +10,12 @@ jobs:
         include:
           - os: windows-latest
             blender_archive: blender-4.5.17-windows-x64.zip
+            blender_sha256: 282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d
             sofa_archive: SOFA_v26.06.00_Win64.zip
             sofa_sha256: b60889416a70e0f18638995ba53f1fadcdb1eef9c8a9936a1ed31f3523fca7b5
           - os: ubuntu-24.04
             blender_archive: blender-4.5.17-linux-x64.tar.xz
+            blender_sha256: b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
             sofa_archive: SOFA_v26.06.00_Linux_Python3.12.zip
             sofa_sha256: 2a5c80dd012a433c36bae11ed06df701eb447387b6d2657410b2ef76ff2e32be
     runs-on: ${{ matrix.os }}
@@ -29,23 +31,40 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libopengl0 libglu1-mesa libxkbcommon-x11-0 libxcb-cursor0
-      - name: Download SOFA and Blender
-        shell: bash
+      - name: Download and verify SOFA and Blender
+        shell: pwsh
         env:
           SOFA_ARCHIVE: ${{ matrix.sofa_archive }}
           SOFA_SHA256: ${{ matrix.sofa_sha256 }}
           BLENDER_ARCHIVE: ${{ matrix.blender_archive }}
+          BLENDER_SHA256: ${{ matrix.blender_sha256 }}
         run: |
-          mkdir -p .local/sofa .local/blender
-          curl -fsSL --retry 3 -o ".local/$SOFA_ARCHIVE" "https://github.com/sofa-framework/sofa/releases/download/v26.06.00/$SOFA_ARCHIVE"
-          echo "$SOFA_SHA256  .local/$SOFA_ARCHIVE" | sha256sum --check
-          unzip -q ".local/$SOFA_ARCHIVE" -d .local/sofa
-          curl -fsSL --retry 3 -o ".local/$BLENDER_ARCHIVE" "https://download.blender.org/release/Blender4.5/$BLENDER_ARCHIVE"
-          if [[ "$BLENDER_ARCHIVE" == *.zip ]]; then
-            unzip -q ".local/$BLENDER_ARCHIVE" -d .local/blender
-          else
-            tar -xf ".local/$BLENDER_ARCHIVE" -C .local/blender
-          fi
+          New-Item -ItemType Directory -Force .local | Out-Null
+          $packages = @(
+            @{
+              Name = $env:SOFA_ARCHIVE
+              Sha256 = $env:SOFA_SHA256
+              Url = "https://github.com/sofa-framework/sofa/releases/download/v26.06.00/$env:SOFA_ARCHIVE"
+              Destination = ".local/sofa"
+            },
+            @{
+              Name = $env:BLENDER_ARCHIVE
+              Sha256 = $env:BLENDER_SHA256
+              Url = "https://download.blender.org/release/Blender4.5/$env:BLENDER_ARCHIVE"
+              Destination = ".local/blender"
+            }
+          )
+          $ProgressPreference = 'SilentlyContinue'
+          foreach ($package in $packages) {
+            $archive = Join-Path .local $package.Name
+            Write-Host "Downloading $($package.Name)"
+            Invoke-WebRequest -Uri $package.Url -OutFile $archive -MaximumRetryCount 3
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+            if ($actual -ne $package.Sha256) { throw "SHA-256 mismatch for $($package.Name). Got $actual" }
+            Write-Host "Extracting verified $($package.Name)"
+            python -c "import shutil, sys; shutil.unpack_archive(sys.argv[1], sys.argv[2])" $archive $package.Destination
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Test simulation, mapping, and meshing
         shell: pwsh
         run: |

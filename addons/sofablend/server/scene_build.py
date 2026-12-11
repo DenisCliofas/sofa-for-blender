@@ -38,7 +38,7 @@ class SofaScene:
             self.root.addObject("RequiredPlugin", name="planePlugin", pluginName=["Sofa.Component.MechanicalLoad"])
         self.root.dt.value = self.dt
         self.root.gravity.value = spec["gravity"]
-        self.root.addObject("FreeMotionAnimationLoop")
+        self.root.addObject("FreeMotionAnimationLoop", computeBoundingBox=False)
         self.solver = self.root.addObject(
             "BlockGaussSeidelConstraintSolver",
             maxIterations=spec["contact_iterations"],
@@ -88,7 +88,7 @@ class SofaScene:
             "EulerImplicitSolver", rayleighMass=body["rayleigh_mass"],
             rayleighStiffness=body["rayleigh_stiffness"],
         )
-        node.addObject("SparseLDLSolver", template="CompressedRowSparseMatrixd")
+        node.addObject("SparseLDLSolver", template="CompressedRowSparseMatrixMat3x3")
         node.addObject("TetrahedronSetTopologyContainer", name="topology", tetrahedra=body["tets"])
         state = node.addObject("MechanicalObject", name="dofs", template="Vec3", position=body["vertices"])
         if body.get("refined_mass"):

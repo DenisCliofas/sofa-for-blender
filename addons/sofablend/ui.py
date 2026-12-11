@@ -38,7 +38,7 @@ class SOFABLEND_OT_play(bpy.types.Operator):
             session.play(context)
         except Exception as error:
             print(error)
-            session.status = str(error).splitlines()[0]
+            session.remember_failure(error, session.active)
             self.report({"ERROR"}, session.status)
             return {"CANCELLED"}
         return {"FINISHED"}
@@ -319,9 +319,25 @@ class SOFABLEND_OT_check_runtime(StoppedOperator, bpy.types.Operator):
             backend.stop()
         except Exception as error:
             print(error)
-            self.report({"ERROR"}, str(error).splitlines()[0])
+            session.remember_failure(error)
+            self.report({"ERROR"}, session.status)
             return {"CANCELLED"}
         self.report({"INFO"}, f"SofaPython3 loaded with Python {backend.python_version}")
+        return {"FINISHED"}
+
+
+class SOFABLEND_OT_copy_failure(bpy.types.Operator):
+    bl_idname = "sofablend.copy_failure"
+    bl_label = "Copy Last Error"
+    bl_description = "Copy the last simulation error and its diagnostic context"
+
+    @classmethod
+    def poll(cls, _context):
+        return bool(session.last_failure)
+
+    def execute(self, context):
+        context.window_manager.clipboard = session.last_failure
+        self.report({"INFO"}, "Copied SOFA diagnostics")
         return {"FINISHED"}
 
 
@@ -606,10 +622,13 @@ class SOFABLEND_PT_main(bpy.types.Panel):
         elif settings.tab == "TIMELINE":
             draw_timeline(layout, context, current)
         elif settings.tab == "DEBUG":
+            if session.last_failure:
+                layout.operator("sofablend.copy_failure", icon="COPYDOWN")
             if current is None:
                 layout.label(text="Simulation stopped")
             else:
                 layout.label(text=f"{'Paused' if current.paused else 'Playing'} · {current.steps} steps")
+                layout.label(text=f"Update  {current.update_ms:.2f} ms / {current.interval * 1000:.2f} ms budget")
                 layout.label(text=f"SOFA  {current.solve_ms:.2f} ms")
                 if current.removed_tets:
                     layout.label(text=f"Removed tetrahedra  {current.removed_tets}")
@@ -619,9 +638,11 @@ class SOFABLEND_PT_main(bpy.types.Panel):
                     points = [point for group in current.needles.punctures.values() for point in group]
                     entries = sum(point.entering for point in points)
                     layout.label(text=f"Needle punctures  {entries} entry, {len(points) - entries} exit")
-                layout.label(text=f"Transfer  {current.transfer_ms:.2f} ms")
+                layout.label(text=f"Prepare tools  {current.prepare_ms:.2f} ms")
+                layout.label(text=f"Transfer & wait  {current.transfer_ms:.2f} ms")
                 layout.label(text=f"Blender mesh write  {current.write_ms:.2f} ms")
-                layout.label(text=f"Real-time budget  {current.interval * 1000:.2f} ms")
+                if current.recording is not None:
+                    layout.label(text=f"Record cache  {current.record_ms:.2f} ms")
                 layout.label(text=f"Peak constraint iterations  {current.contact_iterations} / {current.contact_limit}")
         else:
             draw_physics_settings(layout, settings, current is None)
@@ -634,6 +655,6 @@ CLASSES = (
     stitch.SOFABLEND_OT_stitch,
     timeline.SOFABLEND_OT_bake_timeline, timeline.SOFABLEND_OT_remove_timeline_cache, *recording.CLASSES,
     SOFABLEND_OT_add_body, SOFABLEND_OT_remove_body, SOFABLEND_OT_add_collection,
-    SOFABLEND_OT_tetrahedralize, SOFABLEND_OT_import_gmsh, SOFABLEND_OT_check_runtime,
+    SOFABLEND_OT_tetrahedralize, SOFABLEND_OT_import_gmsh, SOFABLEND_OT_check_runtime, SOFABLEND_OT_copy_failure,
     *FIXATION_CLASSES, SOFABLEND_UL_bodies, SOFABLEND_PT_main,
 )

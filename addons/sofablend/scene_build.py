@@ -224,6 +224,8 @@ def soft_spec(body, obj, scale, depsgraph=None):
     boundary = boundary_triangles(tets)
     spec = {
         **collider_material(body),
+        "mesh_name": obj.name,
+        "render_name": body.render_mesh.name if body.render_mesh else "",
         "vertices": vertices.tolist(),
         "tets": tets.tolist(),
         "boundary": boundary.tolist(),
