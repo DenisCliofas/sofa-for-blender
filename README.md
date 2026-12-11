@@ -46,9 +46,9 @@ The demo uses the core setup above. See the [user guide](docs/user-guide.md) for
 
 ## Use cases
 
-- **Soft-part prototyping.** See how a flexible flap, pad, or grip deforms when a moving part presses against it.
-- **Interactive tissue demos.** Show how tissue responds when a tool grabs, cuts, or punctures it.
-- **Animation and rendering.** Record a deformation or cut, then scrub it on Blender’s timeline and render it from different angles.
+- **Medical visualization and animation.** Show an organ deforming under a probe or tissue opening along a cut. Record the simulation, review it on Blender’s timeline, and render it as a close-up, explainer video, or research figure.
+- **Interactive anatomy and tool demos.** Let viewers explore how simulated tissue responds when they grasp, press, or puncture it in the viewport.
+- **Soft-body prototyping and debugging.** Model a flexible part or instrument in Blender, then simulate and test it in the same scene. Inspect contacts and pin placement, tune the setup, and replay the interaction as you iterate.
 
 ![A probe deforms an anatomical liver in Blender’s viewport with the SOFA Timeline panel open](docs/media/liver-viewport.jpg)
 
