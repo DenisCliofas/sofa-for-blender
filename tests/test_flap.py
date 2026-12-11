@@ -2,6 +2,7 @@
 """Run with Blender --background --factory-startup --python-exit-code 1."""
 from pathlib import Path
 import sys
+from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -95,7 +96,7 @@ def test():
     check_tabs(context)
 
     assert bpy.ops.sofablend.play() == {"FINISHED"}
-    assert bpy.app.timers.is_registered(session.tick)
+    assert bpy.app.timers.is_registered(session.live_tick)
     assert bpy.ops.sofablend.pause() == {"FINISHED"}
     assert session.tick() > 0 and session.active.steps == 0
     assert np.array_equal(positions(flap), rest)
@@ -142,9 +143,27 @@ def test():
           f"released {recovered[center_top, 2]:.3f}")
     check_tabs(context)
     assert bpy.ops.sofablend.stop() == {"FINISHED"}
-    assert not bpy.app.timers.is_registered(session.tick)
+    assert not bpy.app.timers.is_registered(session.live_tick)
     assert np.array_equal(positions(flap), rest)
     assert sphere.matrix_basis == sphere_basis
+
+    session.play(context, use_timer=False)
+    current = session.active
+    assert session.live_tick() is not None
+    assert current.pending_step is not None and current.steps == 0
+    assert np.array_equal(positions(flap), rest)
+    assert bpy.ops.sofablend.pause() == {"FINISHED"}
+    deadline = monotonic() + 5
+    while current.pending_step is not None:
+        assert monotonic() < deadline and session.live_tick() is not None, session.status
+        sleep(0.004)
+    assert current.steps == current.count
+    assert session.live_tick() == 0.15 and current.steps == current.count
+    assert bpy.ops.sofablend.play() == {"FINISHED"}
+    assert session.live_tick() is not None and current.pending_step is not None
+    assert bpy.ops.sofablend.stop() == {"FINISHED"}
+    assert session.active is None and current.backend.process is None
+    assert np.array_equal(positions(flap), rest)
 
     session.play(context, use_timer=False)
     assert session.tick() is not None

@@ -196,7 +196,7 @@ class SOFABLEND_OT_finish_recording(RecordingOperator, bpy.types.Operator):
     def poll(cls, context):
         if not super().poll(context):
             return False
-        if session.active.pending_cut is not None:
+        if session.active.refining_cut:
             cls.poll_message_set("Wait for MeshRefinement to finish")
             return False
         return True

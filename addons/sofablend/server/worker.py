@@ -38,7 +38,7 @@ def serve(stream):
         import numpy as np
         from server.cutting import CuttingScene
 
-        send_message(stream, {"python": sys.version.split()[0]})
+        send_message(stream, {"python": sys.version.split()[0], "pid": os.getpid()})
         request = receive_message(stream)
         if request["op"] == "stop":
             return

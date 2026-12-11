@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import os
+
 import numpy as np
 import Sofa.Core
 import Sofa.Simulation
@@ -29,6 +31,7 @@ PLUGINS = (
 class SofaScene:
     def __init__(self, spec):
         self.dt = spec["dt"]
+        self.solver_threads = min(4, os.cpu_count() or 1)
         self.root = Sofa.Core.Node("root")
         self.root.addObject("RequiredPlugin", pluginName=[f"Sofa.Component.{name}" for name in PLUGINS])
         self.planes = spec["planes"]
@@ -88,7 +91,11 @@ class SofaScene:
             "EulerImplicitSolver", rayleighMass=body["rayleigh_mass"],
             rayleighStiffness=body["rayleigh_stiffness"],
         )
-        node.addObject("SparseLDLSolver", template="CompressedRowSparseMatrixMat3x3")
+        # Dense contact can spend much of the step projecting the compliance matrix.
+        # Keep the sequential path for small meshes, where task overhead can dominate.
+        node.addObject("SparseLDLSolver", template="CompressedRowSparseMatrixMat3x3",
+                       parallelInverseProduct=self.solver_threads > 1 and len(body["tets"]) >= 10_000,
+                       nbThreads=self.solver_threads)
         node.addObject("TetrahedronSetTopologyContainer", name="topology", tetrahedra=body["tets"])
         state = node.addObject("MechanicalObject", name="dofs", template="Vec3", position=body["vertices"])
         if body.get("refined_mass"):

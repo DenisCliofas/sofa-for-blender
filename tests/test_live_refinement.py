@@ -24,9 +24,9 @@ def cut(current, x):
         refined=True,
     )
     step()
-    assert current.pending_cut is not None
+    assert current.refining_cut
     start = monotonic()
-    while current.pending_cut is not None:
+    while current.refining_cut:
         sleep(0.01)
         step()
     print(f"Live cut at {x * 1000:.1f} mm finished in {(monotonic() - start) * 1000:.0f} ms")

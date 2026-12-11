@@ -68,7 +68,7 @@ class SOFABLEND_OT_stop(bpy.types.Operator):
     def poll(cls, context):
         current = session.active
         return (current is not None and current.scene == context.scene
-                and (current.recording is None or current.pending_cut is None))
+                and (current.recording is None or not current.refining_cut))
 
     def execute(self, context):
         if session.active is not None and session.active.recording is not None:
@@ -489,7 +489,7 @@ class SOFABLEND_PT_main(bpy.types.Panel):
             layout.label(text=session.status, icon="ERROR")
         if current is not None and current.cut_notice:
             layout.label(text=current.cut_notice, icon="INFO")
-        if current is not None and current.pending_cut is not None:
+        if current is not None and current.refining_cut:
             layout.label(text="Resume Play to finish the cut" if current.paused else "Refining cut…", icon="TIME")
         if settings.tab == "SIM":
             fields = layout.column()

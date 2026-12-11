@@ -82,7 +82,8 @@ class Session:
         self.removed_tets = 0
         self.refined_tets = 0
         self.cut_notice = ""
-        self.pending_cut = None
+        self.pending_step = None
+        self.refining_cut = False
         self.cut_surfaces = {}
         self.contact_limit = spec["contact_iterations"]
         self.backend = Backend(*backend_paths(context))
@@ -103,8 +104,15 @@ class Session:
                 self.restore_cache_visibility()
             raise
 
-    def step(self, *, defer_refinement=False, depsgraph=None):
-        if self.pending_cut is None:
+    def step(self, *, background=False, defer_refinement=False, depsgraph=None):
+        pending = self.pending_step is not None
+        if pending:
+            if not self.backend.step_ready():
+                if time.perf_counter() - self.pending_step > 15:
+                    operation = "MeshRefinement" if self.refining_cut else "SOFA update"
+                    raise RuntimeError(f"{operation} did not finish in 15 seconds")
+                return False
+        else:
             self.step_started = time.perf_counter()
             self.step_activity = "Preparing update"
         for body in self.bodies:
@@ -113,14 +121,10 @@ class Session:
             if (body.obj.data != expected or body.obj.mode != "OBJECT"
                     or len(body.mesh.vertices) != len(body.rest)):
                 raise RuntimeError("Keep simulation meshes in Object Mode with their original topology")
-        if self.pending_cut is not None:
-            if not self.backend.step_ready():
-                if time.perf_counter() - self.pending_cut > 15:
-                    raise RuntimeError("MeshRefinement did not finish in 15 seconds")
-                return False
-            start = self.pending_cut
-            self.apply_step(start, refined=True)
-            self.pending_cut = None
+        if pending:
+            self.apply_step(self.pending_step, refined=self.refining_cut)
+            self.pending_step = None
+            self.refining_cut = False
             return True
         if self.needles.stitches:
             from .stitch import finish_stitches
@@ -152,10 +156,13 @@ class Session:
         self.step_activity = ", ".join(name for name, enabled in actions if enabled) or "Physics update"
         start = time.perf_counter()
         self.prepare_ms = (start - self.step_started) * 1000
-        self.backend.begin_step(centers, poses, self.count, commands)
-        if refined and defer_refinement:
-            self.cut_notice = ""
-            self.pending_cut = start
+        background = background or (refined and defer_refinement)
+        self.backend.begin_step(centers, poses, self.count, commands, background=background)
+        if background:
+            if refined:
+                self.cut_notice = ""
+            self.pending_step = start
+            self.refining_cut = refined
             return False
         self.apply_step(start, refined=refined)
         return True
@@ -234,7 +241,7 @@ class Session:
                 if self.recording is not None:
                     self.recording.close()
             finally:
-                self.backend.stop(cancel=self.pending_cut is not None)
+                self.backend.stop(cancel=self.pending_step is not None)
         finally:
             self.restore_cache_visibility()
             if not self.timeline:
@@ -294,27 +301,33 @@ def redraw():
                 area.tag_redraw()
 
 
-def tick():
+def tick(*, background=False):
     if active is None:
         return None
-    if active.paused:
-        return 0.15
-    begin = time.perf_counter()
     try:
         if bpy.context.scene != active.scene:
             stop(from_timer=True)
             return None
-        bpy.context.view_layer.update()
-        complete = active.step(defer_refinement=True)
-        redraw()
+        pending = active.pending_step is not None
+        if active.paused and (not pending or active.refining_cut):
+            return 0.15
+        if not pending:
+            bpy.context.view_layer.update()
+        complete = active.step(background=background, defer_refinement=True)
+        if complete or (not pending and active.refining_cut):
+            redraw()
         if not complete:
-            return 0.02
-        return max(0.001, active.interval - (time.perf_counter() - begin))
+            return 0.004
+        return max(0.001, active.interval - active.update_ms / 1000)
     except Exception as error:
         traceback.print_exc()
         remember_failure(error, active)
         stop(from_timer=True)
         return None
+
+
+def live_tick():
+    return tick(background=True)
 
 
 def idle():
@@ -336,7 +349,7 @@ def play(context, *, use_timer=True):
     else:
         active = Session(context)
         if use_timer:
-            bpy.app.timers.register(tick, first_interval=active.interval)
+            bpy.app.timers.register(live_tick, first_interval=active.interval)
     status = ""
     redraw()
 
@@ -353,8 +366,8 @@ def stop(*, from_timer=False):
     if running_tool is not None:
         running_tool.close()
     current, active = active, None
-    if not from_timer and bpy.app.timers.is_registered(tick):
-        bpy.app.timers.unregister(tick)
+    if not from_timer and bpy.app.timers.is_registered(live_tick):
+        bpy.app.timers.unregister(live_tick)
     current.close()
     redraw()
 

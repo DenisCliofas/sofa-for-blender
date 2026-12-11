@@ -64,6 +64,7 @@ def test(directory):
     after = snapshot(flap.data)
     render_after = snapshot(render.data)
     assert len(before[1]) != len(after[1])
+    assert session.live_tick() is not None and current.pending_step is not None
     assert bpy.ops.sofablend.stop() == {"FINISHED"}
     assert session.active is None and scene.frame_current == take.start and scene.frame_end >= take.end
     assert flap.data == original and render.data == render_original

@@ -234,11 +234,11 @@ def create_grasper(scene, location):
     return grasper
 
 
-def create_demo(scene):
+def create_demo(scene, dimensions=(9, 9, 3)):
     scale = scene.unit_settings.scale_length
-    dimensions = (9, 9, 3)
     grid = np.arange(np.prod(dimensions)).reshape(dimensions)
-    vertices = np.indices(dimensions).reshape(3, -1).T * (np.array([0.0025, 0.0025, 0.002]) / scale)
+    spacing = np.array([0.02, 0.02, 0.004]) / (np.asarray(dimensions) - 1)
+    vertices = np.indices(dimensions).reshape(3, -1).T * (spacing / scale)
     vertices[:, :2] -= 0.01 / scale
     axes = np.eye(3, dtype=int)
     tets = []

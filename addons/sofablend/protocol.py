@@ -2,8 +2,12 @@
 import json
 
 
+def encode_message(message):
+    return json.dumps(message, allow_nan=False).encode("utf-8") + b"\n"
+
+
 def send_message(stream, message):
-    stream.write(json.dumps(message, allow_nan=False).encode("utf-8") + b"\n")
+    stream.write(encode_message(message))
     stream.flush()
 
 

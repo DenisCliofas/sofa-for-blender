@@ -144,7 +144,7 @@ Keep simulation objects in Object Mode while the preview is active. Saving, swit
 
 ## Preview performance
 
-**Debug** (the terminal icon beside **Timeline**) shows the update time alongside its simulated time budget. It breaks out tool preparation, SOFA compute, transfer and waiting, Blender mesh writes, and cache recording when active. It also shows the highest constraint iteration count across that update's physics steps. The time budget equals **Time Step × Steps per Update**. During an asynchronous refined cut, transfer and waiting includes the time until Blender collects the worker reply.
+**Debug** (the terminal icon beside **Timeline**) shows the update time alongside its simulated time budget. It breaks out tool preparation, SOFA compute, transfer and waiting, Blender mesh writes, and cache recording when active. It also shows the highest constraint iteration count across that update's physics steps. The time budget equals **Time Step × Steps per Update**. During live Play, Blender can process viewport input while SOFA solves. The transfer and waiting measurement includes the time until Blender collects the worker reply. Pause lets the current physics update finish, and finishing a recording saves through the last completed sample.
 
 After a simulation failure, use **Debug → Copy Last Error** to capture the error, the last completed step count, and tool activity during the failed update. If SOFA returned invalid coordinates, the report identifies the affected mesh and the first invalid vertex index. Include the report and the steps that led to the error when filing an issue.
 
@@ -184,10 +184,11 @@ blender --command extension build --source-dir addons/sofablend --output-dir dis
 
 ### Benchmark the preview
 
-Run the flap benchmark with the same runtime setup as the headless tests. It reports median and 95th-percentile update times for free motion, sphere contact, and motion after a cut, along with the time of the cut itself.
+Run the flap benchmark with the same runtime setup as the headless tests. It reports median and 95th-percentile update times for free motion, sphere contact, and motion after a cut, along with the time of the cut itself. Add `-- --dense` for the 12,288-tetrahedron flap. Add `--live` after `--` to exercise the viewport timer and compare the longest callback in each update. The callback measures time spent inside the add-on, excluding Blender drawing.
 
 ```powershell
 blender --background --factory-startup --python-exit-code 1 --python tests/benchmark_simulation.py
+blender --background --factory-startup --python-exit-code 1 --python tests/benchmark_simulation.py -- --dense --live
 ```
 
 The [design document](../instructions/design_document.md) describes subsequent milestones for puncturing and suturing.
