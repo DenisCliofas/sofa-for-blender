@@ -12,7 +12,7 @@ import time
 import numpy as np
 
 from .protocol import encode_message, receive_message, send_message
-from .runtime import sofa_bindings
+from .setup_runtime import runtime_environment, sofa_bindings
 
 if os.name == "nt":
     import _winapi
@@ -25,7 +25,6 @@ class Backend:
         if not root:
             raise ValueError("Choose the extracted SOFA folder in Add-on Preferences")
         root = Path(root).resolve()
-        plugin = root / "plugins" / "SofaPython3"
         bindings = sofa_bindings(root)
         if not (bindings / "Sofa").is_dir():
             raise ValueError(f"SofaPython3 bindings are missing under {bindings}")
@@ -39,16 +38,7 @@ class Backend:
         self.log = directory / "worker.log"
         self.buffer_path = directory / "vertices"
         self.vertex_count = 0
-        env = os.environ.copy()
-        env.pop("PYTHONHOME", None)
-        env["SOFA_ROOT"] = str(root)
-        env["SOFAPYTHON3_ROOT"] = str(plugin)
-        env["PYTHONPATH"] = str(bindings)
-        for variable in ("PATH", "LD_LIBRARY_PATH"):
-            env[variable] = os.pathsep.join(
-                [str(root / "bin"), str(root / "lib"), str(plugin / "bin"), str(plugin / "lib"),
-                 env.get(variable, "")]
-            ).rstrip(os.pathsep)
+        env = runtime_environment(root)
 
         try:
             with socket.socket() as listener, self.log.open("wb") as log:
@@ -104,6 +94,9 @@ class Backend:
             return self._reply()
         except (OSError, EOFError, RuntimeError) as error:
             raise self._failure(error) from error
+
+    def check_runtime(self):
+        return self._request({"op": "check"})
 
     def build(self, spec):
         self.vertex_count = sum(len(body["vertices"]) + len(body["render_vertices"]) for body in spec["bodies"])

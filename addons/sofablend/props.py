@@ -149,7 +149,7 @@ class SofaPreferences(bpy.types.AddonPreferences):
     runtime_mode: EnumProperty(
         name="SOFA Runtime",
         items=[
-            ("AUTO", "Automatic", "Use the environment or the workspace runtime", 0),
+            ("AUTO", "Automatic", "Find the runtime installed by the setup script, or use developer paths", 0),
             ("CUSTOM", "Custom", "Choose a Python executable and an extracted SOFA folder", 1),
         ],
         get=get_runtime_mode,
@@ -176,7 +176,10 @@ class SofaPreferences(bpy.types.AddonPreferences):
         paths.prop(self, "detected_python" if automatic else "sofa_python")
         paths.prop(self, "detected_root" if automatic else "sofa_root")
         if automatic and not (self.detected_python and self.detected_root):
-            layout.label(text="Runtime incomplete. Select Custom to set paths.", icon="INFO")
+            layout.label(text="SOFA runtime incomplete", icon="INFO")
+            layout.operator("wm.url_open", text="Runtime Setup Guide", icon="HELP").url = (
+                "https://github.com/DenisCliofas/sofa-for-blender#install-on-windows"
+            )
         layout.operator("sofablend.check_runtime")
 
 

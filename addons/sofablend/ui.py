@@ -316,13 +316,16 @@ class SOFABLEND_OT_check_runtime(StoppedOperator, bpy.types.Operator):
     def execute(self, context):
         try:
             backend = Backend(*backend_paths(context))
-            backend.stop()
+            try:
+                runtime = backend.check_runtime()
+            finally:
+                backend.stop()
         except Exception as error:
             print(error)
             session.remember_failure(error)
             self.report({"ERROR"}, session.status)
             return {"CANCELLED"}
-        self.report({"INFO"}, f"SofaPython3 loaded with Python {backend.python_version}")
+        self.report({"INFO"}, f"SOFA {runtime['sofa_version']} and core plugins loaded with Python {backend.python_version}")
         return {"FINISHED"}
 
 

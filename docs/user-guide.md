@@ -1,10 +1,10 @@
 # SOFA for Blender user guide
 
-Follow the [quick start](../README.md#install-on-windows) first. The demo flap is 20 × 20 × 4 mm and is fixed at both ends.
+Follow the [runtime setup guide](install-runtime.md) first. The demo flap is 20 × 20 × 4 mm and is fixed at both ends.
 
 For Linux or macOS, follow the platform-specific [SOFA 26.06.00 dependency instructions](https://github.com/sofa-framework/sofa/releases/tag/v26.06.00#required-dependencies-). Use a SOFA build with SofaPython3 and the matching external Python version. In Blender’s add-on preferences, set **SOFA Runtime** to **Custom**, select the extracted SOFA folder and the Python executable with the installed dependencies, and click **Check SOFA Runtime**.
 
-To use **Automatic** mode, set `SOFA_ROOT` to the extracted SOFA folder and `SOFABLEND_PYTHON` to the external Python executable before starting Blender.
+**Automatic** mode detects the runtime installed by the setup script. For development, you can set `SOFA_ROOT` to the extracted SOFA folder and `SOFABLEND_PYTHON` to the external Python executable before starting Blender.
 
 ## Optional features
 

@@ -42,6 +42,17 @@ def serve(stream):
         request = receive_message(stream)
         if request["op"] == "stop":
             return
+        if request["op"] == "check":
+            import Sofa.Helper
+            import SofaRuntime
+            from server.scene_build import PLUGINS
+
+            for name in PLUGINS:
+                plugin = f"Sofa.Component.{name}"
+                if not SofaRuntime.importPlugin(plugin):
+                    raise RuntimeError(f"Could not load {plugin}. Check the SOFA build and its system dependencies.")
+            send_message(stream, {"sofa_version": Sofa.Helper.GetVersion()})
+            return
         if request["op"] == "tetrahedralize":
             send_message(stream, tetrahedralize(request, np))
             return

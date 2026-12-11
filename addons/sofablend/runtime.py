@@ -2,9 +2,7 @@
 import os
 from pathlib import Path
 
-
-def sofa_bindings(root):
-    return Path(root) / "plugins" / "SofaPython3" / "lib" / "python3" / "site-packages"
+from .setup_runtime import managed_runtime_paths, sofa_bindings
 
 
 def workspace_runtime_paths():
@@ -29,7 +27,10 @@ def automatic_runtime_paths():
     if python and root:
         return python, root
     local_python, local_root = workspace_runtime_paths()
-    return python or local_python, root or local_root
+    if local_python and local_root:
+        return python or local_python, root or local_root
+    managed_python, managed_root = managed_runtime_paths()
+    return python or managed_python or local_python, root or managed_root or local_root
 
 
 def meshrefinement_path():
