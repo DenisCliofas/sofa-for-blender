@@ -44,23 +44,38 @@ jobs:
             @{
               Name = $env:SOFA_ARCHIVE
               Sha256 = $env:SOFA_SHA256
-              Url = "https://github.com/sofa-framework/sofa/releases/download/v26.06.00/$env:SOFA_ARCHIVE"
+              Sources = @("https://github.com/sofa-framework/sofa/releases/download/v26.06.00/$env:SOFA_ARCHIVE")
               Destination = ".local/sofa"
             },
             @{
               Name = $env:BLENDER_ARCHIVE
               Sha256 = $env:BLENDER_SHA256
-              Url = "https://download.blender.org/release/Blender4.5/$env:BLENDER_ARCHIVE"
+              Sources = @(
+                "https://mirror.blender.org/release/Blender4.5/$env:BLENDER_ARCHIVE",
+                "https://download.blender.org/release/Blender4.5/$env:BLENDER_ARCHIVE"
+              )
               Destination = ".local/blender"
             }
           )
           $ProgressPreference = 'SilentlyContinue'
           foreach ($package in $packages) {
             $archive = Join-Path .local $package.Name
-            Write-Host "Downloading $($package.Name)"
-            Invoke-WebRequest -Uri $package.Url -OutFile $archive -MaximumRetryCount 3
-            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
-            if ($actual -ne $package.Sha256) { throw "SHA-256 mismatch for $($package.Name). Got $actual" }
+            $verified = $false
+            foreach ($source in $package.Sources) {
+              Write-Host "Downloading $($package.Name) from $([uri]::new($source).Host)"
+              try {
+                Invoke-WebRequest -Uri $source -OutFile $archive -MaximumRetryCount 2
+                $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+                if ($actual -ne $package.Sha256) { throw "SHA-256 mismatch. Got $actual" }
+                $verified = $true
+                break
+              } catch {
+                $detail = $_.Exception.Message -split "`n" | Select-Object -First 1
+                Write-Warning "$($package.Name): $detail"
+                Remove-Item -LiteralPath $archive -ErrorAction SilentlyContinue
+              }
+            }
+            if (-not $verified) { throw "Could not download a verified copy of $($package.Name)" }
             Write-Host "Extracting verified $($package.Name)"
             if ($IsLinux -and $archive.EndsWith('.zip')) {
               # SOFA ships its Linux shared-library links inside the ZIP.
