@@ -1,201 +1,51 @@
 # SOFA for Blender
 
-Run interactive SOFA soft-body simulations inside Blender. Generate tetrahedral meshes, pin and attach bodies, grab or cut tissue, and record the result for playback on Blender’s timeline.
+Run interactive SOFA soft-body simulations inside Blender.
 
-[![A recorded SOFA cut playing back in Blender’s viewport](docs/media/blender-viewport.jpg)](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1)
+[Download 0.6.0 RC 1](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1) · [Watch the demo](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-demo.mp4) · [User guide](docs/user-guide.md)
 
-[Download the release candidate](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1) · [Watch the demo](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-demo.mp4)
+## Requirements
 
-## Run the flap demo
+Windows 64-bit is the quick-start setup below. This release candidate was tested with Blender 5.3 and SOFA 26.06 on Windows.
 
-1. Download **sofablend-0.6.0-rc.1.zip** from the release page. In Blender, open **Edit → Preferences → Get Extensions → ▼ → Install from Disk** and select the ZIP. Disable any Script Directories copy before enabling the extension.
-2. Open **Edit → Preferences → Add-ons** and expand **SOFA for Blender**. Under **SOFA Runtime**, **Automatic** uses the workspace runtime or the environment variables below. To use another runtime, select **Custom** and set **SOFA Folder** to the unpacked directory containing `bin` and `plugins`, and **SOFA Python Executable** to its Python executable. Click **Check SOFA Runtime**.
-3. In an empty scene, click **Create Demo Flap** in **SOFA → Sim**. Click **Play**. The center of the flap sags and both ends stay fixed.
-4. With the sphere selected, press **G**, then **Z**. Move it down slowly and left-click to confirm. In the demo its center starts at 13 mm, and a good contact position is 5.5 mm. **Pause** holds the current deformation and **Play** resumes it. **Stop** restores the geometry and transforms from before Play.
+- [Blender 4.5 or later](https://www.blender.org/download/)
+- [SOFA 26.06.00](https://github.com/sofa-framework/sofa/releases/tag/v26.06.00) with SofaPython3 included. On Windows, download `SOFA_v26.06.00_Win64.zip`.
+- [64-bit Python 3.12](https://www.python.org/downloads/release/python-31210/) with pip and the Windows Python launcher
+- [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 
-Install the [SOFA runtime](#sofa-runtime) separately. The demo flap is 20 × 20 × 4 mm and is fixed at both ends.
+## Install on Windows
 
-## Grab and poke tissue
+### SOFA runtime
 
-Press **Play**, then activate **SOFA → Tools → Tissue Tool** or press **Ctrl+T** over the 3D Viewport. Choose **Grab** or **Poke** in the Tools panel, or switch modes with **Ctrl+Wheel**. Adjust the radius with **Shift+Wheel**.
+1. Install Blender, Python 3.12, and the Visual C++ Redistributable. Unzip the SOFA download to a permanent folder.
+2. Open PowerShell and install the Python dependencies:
 
-- **Grab** pulls nearby surface vertices with springs. Hold the left mouse button on the tissue and drag in the view plane. Release to let go, or middle-click while dragging to pin the grip at its current position. **Backspace** clears the temporary grip pins.
-- **Poke** presses the surface with a spherical probe while you hold the left mouse button. Release to remove the probe.
+   ```powershell
+   $venv = Join-Path $env:USERPROFILE "sofablend-python"
+   py -3.12 -m venv $venv
+   & "$venv\Scripts\python.exe" -m pip install numpy scipy pybind11==2.12.0
+   Write-Output "$venv\Scripts\python.exe"
+   ```
 
-Press **Esc** to exit the tool. For a particular body, set **Sim → Grasping → Graspable** to control grabbing and grasping. Poke uses the body's collision setting.
+### Blender add-on
 
-## Use the grasper
+1. Download **`sofablend-0.6.0-rc.1.zip`** from the [release page](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1). In Blender, choose **Edit → Preferences → Get Extensions → ▼ → Install from Disk** and select the ZIP.
+2. Go to **Preferences → Add-ons → SOFA for Blender**. Set **SOFA Runtime** to **Custom**. For **SOFA Folder**, choose the extracted folder containing `bin` and `plugins`. For **SOFA Python Executable**, use the path printed by PowerShell.
+3. Click **Check SOFA Runtime**. In the 3D Viewport, press **N** and choose **SOFA → Sim → Create Demo Flap → Play**. Move the selected sphere down with **G**, then **Z**, to press the flap.
 
-Choose **SOFA → Tools → Add Tools → Add Grasper** to create a grasper with two hinged arms at the 3D cursor. With the grasper selected, press **G** to move, **R** to rotate, or **S** to scale. While the transform is active, scroll up to close the jaws or down to open them. **Closed** in Tools controls the same jaw state. During Play the closed jaws use grip springs to hold graspable vertices. The open jaws collide at their tips. **Grip Stiffness (N/m)** controls the springs used by Grab and the grasper.
+The demo uses the core setup above. See the [user guide](docs/user-guide.md) for optional dependencies, Linux or macOS setup, and development instructions.
 
-To update an existing grasper, select it and click **Upgrade Grasper Shape** in Tools before Play.
+## Features
 
-On the demo flap, close the jaws over the centre and lift along Z. Open the jaws to let the flap recover. **Stop** restores the tool and mesh state.
+- Simulate tetrahedral soft bodies with rigid colliders, pins, and attachments.
+- Generate tet meshes with fTetWild or import them from Gmsh.
+- Grab, poke, cut, melt, or puncture tissue in the viewport.
+- Bake deformation or record changing topology for timeline playback and rendering.
 
-## Cut and melt tissue
-
-Before **Play**, select a soft body in **SOFA → Sim** and enable **Cutting → Cuttable**. The demo flap has this enabled automatically.
-
-- **Tissue Tool → Cut** draws a red stroke. Start on the tissue or in empty viewport space, drag across a cuttable body, and release. The first cuttable surface the stroke crosses sets the target and the starting plane. Set **Cut Depth (mm)** along the view with **Shift+Wheel** or the Tools panel.
-- **Add Blade** creates a tool with its cutting edge along local X. Select it, enable **Active** in Tools, and sweep the edge through the tissue during **Play**.
-- **Add Melting Sphere** creates a tool with an editable **Radius (mm)**. Enable **Active** during **Play** to remove tetrahedra that intersect the sphere. Scale the sphere uniformly if you resize it in the viewport.
-
-The preview removes whole tetrahedra, so a finer tet mesh gives a finer cut. Once a body is cut, its temporary display mesh shows the remaining tetrahedral boundary, including newly exposed faces. **Stop** restores the authored meshes, their UVs and other attributes, and the tool transforms.
-
-### Try a refined cut
-
-In Object Mode with playback stopped, select a soft body in **SOFA → Sim**, open **Cutting**, and click **Preview Refined Cut**. Choose the world axis perpendicular to the cutting plane and its position across the body. The operator places a separate tetrahedral mesh beside the original and highlights the new cut faces in red. **Preview Gap** separates the halves when the plane cuts all the way through.
-
-### Refined cuts during Play
-
-Enable **Cuttable** and turn off **Self Collision** on the target body before Play. Start playback, activate **Tools → Tissue Tool → Cut**, and set **Cut Method** to **Refined (MeshRefinement)**. Drag a straight stroke across the tissue and release. The worker subdivides the moving tetrahedral mesh along the cut plane, then simulation resumes on the refined mesh. The viewport stays responsive while the worker processes the cut. A cut that would displace a fixed or attached vertex is rejected.
-
-**Remove Tetrahedra** is the default Cut Method. The Blade and Melting Sphere tools use whole-tetrahedron removal. **Stop** restores the original surfaces and tetrahedral mesh.
-
-Both refined-cut options use the vendor's MeshRefinement library and the `TetrahedronCuttingController` component. The workspace checks `.local/vendor-meshrefinement/MeshRefinement.dll` on Windows. Set `SOFABLEND_MESHREFINEMENT` to a compatible library path for a custom installation.
-
-## Try straight-needle puncture
-
-In **SOFA → Sim → Puncturing**, enable **Puncturable** on the target body. Place the 3D cursor above the tissue and choose **SOFA → Tools → Add Needle**. The tip is at the object origin and points along local −Z. Press **Play** and advance the needle tip first through the tissue. The **Debug** tab shows yellow entry points and blue exit points.
-
-The puncture points follow the deforming surface and use springs to follow sideways needle movement. Move the needle back out to release them. Adjust **Puncture Tolerance** and **Needle Grip** per body before Play.
-
-### Stitch mode
-
-Select a needle in **SOFA → Tools**. Before Play, choose **Straight** or **Curved** and set **Radius** for shaft thickness, **Length** along the shaft, and **Curve Radius** for a curved needle. Press **Play**, click **Stitch**, then click the entry and exit points on puncturable tissue. Yellow previews a valid path. Red indicates that the path exceeds the curve radius or puncture angle limits. The needle follows the path until its shaft clears the exit. Change **mm/s** to adjust the speed during playback. Press **Esc** to cancel automatic movement.
-
-On the demo flap, use a curved needle and click about 5 mm to each side of the centre. A straight stitch needs a line that enters through one surface and exits through another. This step drives needle motion and punctures. Suture thread and pre-puncture contact are later work.
-
-## Bake SOFA to the Blender timeline
-
-1. Set Blender's scene start and end frames and frame rate. Animate a collider with keyframes or bake its Blender rigid-body motion. Add it to SOFA as a rigid mesh body or use a SOFA quick collider.
-2. Stop live SOFA playback. In **SOFA → Timeline**, choose **Cache Directory** and click **Bake Timeline**. The default folder is `sofablend-cache` beside the saved Blender file. An absolute folder also works for an unsaved scene.
-3. Use Blender's own timeline to play, scrub, or render. Keep the generated `.mdd` files with the Blender file. Re-bake after changing the collider animation or SOFA settings.
-
-The bake reads evaluated Blender poses at each frame and subdivides the frame interval using the SOFA **Time Step** as a maximum. It leaves the source mesh intact and places a native Mesh Cache modifier ahead of other modifiers. **Esc** cancels a bake and preserves any previous cache. **Remove Timeline Cache** removes the modifiers and retains the files. Live SOFA Play temporarily hides the baked viewport deformation.
-
-Timeline baking supports fixed-topology meshes and one-way coupling from Blender collider motion to SOFA tissue. Keep topology-changing cutting tools inactive during the bake.
-
-### Record a live cut
-
-1. Save the Blender file or choose an absolute **Cache Directory**. Put Blender's playhead where the recording should start.
-2. In **SOFA → Timeline**, click **Record Live**. This starts or joins live Play. Use the Tissue Tool, Blade, or Melting Sphere as usual.
-3. Click **Finish Recording** in Timeline or **Finish** in the playback controls to return to the start of the take. Use Blender's timeline to scrub, play, or render it. Finish the take before saving the Blender file, and keep the generated `recording.usda` with it. **Cancel Recording** discards the take.
-
-The recording samples the SOFA meshes in simulation time, including the geometry created by cuts. Blender plays it through a native Mesh Sequence Cache modifier while the original mesh stays editable. A completed take replaces the active SOFA cache on the recorded meshes. The recording contains soft-body geometry. Tool motion, editable tool commands, and surface attributes such as UVs on new cut faces are outside the recording.
-
-## SOFA runtime
-
-The tested combination is Blender 5.3.0 on Windows and [SOFA v26.06.00](https://github.com/sofa-framework/sofa/releases/tag/v26.06.00) with 64-bit Python 3.12. Blender uses its bundled Python 3.13. The extension launches a separate SOFA worker with your configured Python, sends scene and step commands over loopback, and receives vertex positions through a memory-mapped temporary file. The worker uses the public SofaPython3 API and SOFA's FEM and collision components.
-
-On Windows, unpack the SOFA release and run the following with a Python 3.12 installation. The SOFA release also requires Microsoft's Visual C++ 2022 Redistributable. In **Custom** runtime mode, select the unpacked folder and the Python executable created below. In **Automatic** mode, set `SOFA_ROOT` and `SOFABLEND_PYTHON` before starting Blender.
-
-```powershell
-py -3.12 -m venv .local/sofa-python
-& ./.local/sofa-python/Scripts/python.exe -m pip install numpy scipy pybind11==2.12.0
-```
-
-## Bodies, materials, and collisions
-
-In **Sim**, select a mesh in the viewport and click **+**. The selected mesh becomes the render mesh, and a single child with a `tets` property is picked up as the simulation mesh. The body list uses the object's name and stores direct references to its meshes. A generated tet mesh goes in an existing collection of the render object and is parented to it. The add-on uses the **(SOFA)** suffix on the demo and Quick Tools collections it creates.
-
-To add a collection, make it active in the Outliner and use **Sim → Advanced Mesh Setup → Add Active Collection**. The add-on looks for a render mesh with a tet child first. It can also assign a single surface and a single tet mesh from the collection. Use **Advanced Mesh Setup** to choose manually if there are multiple possible matches. Choose the body type in the list.
-
-- **Soft Body** uses a tetrahedral simulation mesh. Choose it explicitly with **Tet Mesh**, or leave that field empty if the collection contains one mesh with a `tets` property. The property holds flattened vertex-index groups of four, for example `[0, 1, 2, 3, 1, 2, 3, 4]`. SOFA derives the collision surface from the tets. An optional **Render Mesh** in the same collection follows the simulation through SOFA's barycentric mapping and keeps its own faces, UVs, and materials. Simulation and render meshes need single-user data in Object Mode without shape keys. To pin vertices, assign them positive weights in a tet mesh vertex group with a name starting with `FIX_`.
-- **Rigid Body** uses the mesh objects in the collection as kinematic colliders. The collider follows each object's world translation and rotation during Play. Mesh shape and scale are captured from base geometry at Play. Stop restores the transforms.
-- **Ignored** skips the collection.
-
-Set the scene unit scale to match your mesh. **Material** exposes Young's modulus, Poisson ratio, density, and mass and stiffness damping. **Collisions** toggles collisions per body and sets contact offset, with self-collision available for soft bodies. **Physics → Contact** holds the shared alarm distance, contact distance, and friction coefficient. These values are read at Play.
-
-Under **SOFA → Tools**, add a collider at the 3D cursor before Play. Select it to edit its settings.
-
-- **Capsule Collider** follows local Z. Set **Radius**, **Straight Length** between the rounded ends, and **Contact Offset** before Play. It uses the same frictional mesh contacts as other rigid colliders.
-- **Plane Collider** acts as an infinite floor or wall for soft bodies with collisions enabled. The arrow shows local +Z, the direction the plane pushes. Scale the Blender object to resize its viewport outline. The infinite plane uses its own **Stiffness** setting and SOFA's one-sided force field.
-
-Move or rotate either collider during Play. **Stop** restores its original transform.
-
-### Generate a tet mesh
-
-Select a closed, consistently oriented mesh in **Object Mode**. In the 3D Viewport, press **N**, open **SOFA → Sim**, and click **+** to add it as a Soft Body. Open the selected body's **Tetrahedralization** section and click **Generate Tet Mesh**. The default cube is a quick way to try it. The original remains the visible render mesh, and the add-on creates a hidden simulation mesh alongside it. You can reveal the generated mesh with the eye icon in the Outliner. Blender waits for the meshing worker to finish.
-
-Change **Target Edge (%)** and click **Generate Tet Mesh** again to rebuild. Smaller percentages target finer tets and increase solver work. Previous tet meshes are kept with their vertex groups and edits.
-
-This command uses fTetWild through [pytetwild](https://pypi.org/project/pytetwild/). Install it in the configured SOFA Python environment before generating tets.
-
-```powershell
-& ./.local/sofa-python/Scripts/python.exe -m pip install 'pytetwild[all]==0.4.2'
-```
-
-### Pin vertices
-
-Stop the simulation and select the Soft Body in **Sim**. Open **Fixations → Edit Pins** to reveal the tet mesh and enter vertex selection mode. Select the vertices you want to anchor and click **Pin Selected**, then **Done Editing Pins**. On Play, SOFA keeps those vertices at their starting positions while the rest of the body deforms.
-
-**Pin Selected** adds vertices to `FIX_Pins`. **Unpin Selected** removes them from all `FIX_` groups. Existing fixation groups work alongside these controls. Use vertex selection to edit pins and keep the tet topology intact. Regenerating the tet mesh creates a new topology with its own groups.
-
-### Attach two soft bodies
-
-In **Fixations → Edit Pins**, select the vertices at the join on the first tet mesh, enter an **Attachment Name**, and click **Mark Attachment**. Do the same on the second Soft Body with the same name and the same number of nearby vertices. Each name joins one pair of bodies. Use different names for separate joins.
-
-At Play, the add-on pairs the marked vertices by proximity. SOFA keeps the starting offset of each pair through a bilateral constraint. Keep matching vertices close together for a seam. Marked vertices use `ATTACH_<name>` groups. The **Clear Selected** button removes the selection from the named attachment group.
-
-### Import a Gmsh tet mesh
-
-For CAD geometry or local refinement, generate a 3D mesh in [Gmsh](https://gmsh.info/doc/texinfo/gmsh.html) and export a `.msh` file with first-order, four-node tetrahedra. MSH 4.1 is recommended for overlapping physical groups. In Blender, use **SOFA → Sim → Import Existing Tet Mesh → Import Gmsh Mesh** and choose the file's units. For example, choose **Millimetres** if a source coordinate of 20 means 20 mm. **Scene Units** imports coordinates directly as Blender units with Z up.
-
-- **New Soft Body** adds a visible tet mesh to the active collection and registers it as a body. **Active Soft Body** assigns the imported tets to the selected body and keeps its current render mesh and material settings. Align the render mesh and volume in world space before importing.
-- **Gmsh Volume Groups** lists imported volume names and counts. The tet indices for each group are stored in the simulation object's `gmsh_physical_regions` property, including overlapping groups. The current SOFA material settings apply to the whole body.
-- Surface elements are skipped and SOFA derives the surface from the tetrahedra. Include all desired volumes when exporting from Gmsh, since its export options can omit volumes outside physical groups. If generating meshes is unavailable, the included `tests/fixtures/gmsh_tagged.msh` is a small sample you can import.
-
-The importer uses the Gmsh SDK. Install it in the configured SOFA Python environment before importing a `.msh` file.
-
-```powershell
-& ./.local/sofa-python/Scripts/python.exe -m pip install gmsh==4.15.2
-```
-
-Keep simulation objects in Object Mode while the preview is active. Saving, switching files, or undoing stops the preview so the file keeps the rest geometry. A selected sphere has **Radius (mm)** and **Contact Offset (mm)** in **Tools**. The radius field scales the Blender sphere uniformly. You can also resize it with Blender's scale controls. For mesh colliders, scale the mesh to the desired shape and dimensions. Stop before changing collider sizes or offsets. Translation and rotation follow Blender during Play.
-
-## Preview performance
-
-**Debug** (the terminal icon beside **Timeline**) shows SOFA compute, transfer, Blender mesh write, the real-time budget per update, and the highest constraint iteration count across that update's physics steps. The time budget equals **Time Step × Steps per Update**.
-
-- In **Physics → Time & Gravity**, the defaults are a **Time Step** of `0.006` s and **Steps per Update** of `2`. The 12 ms simulation interval and short batch balance simulated progress with viewport responsiveness. Use a smaller time step if your scene needs finer contact sampling. A scene with explicitly saved settings keeps those values.
-- In **Physics → Contact Solver**, **Max Iterations** caps the contact work per physics step. Lowering the cap helps when the solver would otherwise exceed it. **Tolerance (10^n)** controls how early the solver can stop. For example, `-6` is looser than the default `-8`. Looser tolerance or a lower cap can reduce contact accuracy. Stop and start the preview to apply solver changes.
-
-If a collider passes through the surface during fast movement, try **Time Step** `0.004 s` with **Steps per Update** `3` to sample the motion more finely within the same 12 ms simulated interval. If you see shallow penetration, try a small **Contact Offset** on that collider. For the supplied flap, `0.25 mm` is a starting point. The offset adds visible clearance. For a scene-wide change, **Contact Distance** sets the target separation while **Alarm Distance** sets the search margin. Use **Debug → Peak constraint iterations** to see whether the iteration cap is being reached before increasing it.
-
-## Development
-
-`addons/sofablend/` is the add-on source. Its `server/` subfolder runs under external Python. `tests/test_flap.py` covers the flap and sphere, `tests/test_colliders.py` covers capsule and plane contacts, `tests/test_bodies.py` covers mapped meshes and fTetWild, `tests/test_gmsh.py` covers imported volume meshes, `tests/test_interaction.py` covers the interaction tools, and `tests/test_cutting.py` covers cutting and melting. The tests are configured for Windows and Linux in GitHub Actions.
-
-### Load the source through Script Directories
-
-1. If you enabled **SOFA for Blender** from the ZIP or a local extension repository, disable that copy under **Edit → Preferences → Add-ons**.
-2. Open **Edit → Preferences → File Paths → Script Directories**, click **+**, and select the root directory of your clone. Blender scans its `addons` subfolder.
-3. Save preferences and restart Blender. Under **Add-ons**, enable and expand **SOFA for Blender**. Configure the [SOFA runtime](#sofa-runtime), then save preferences again.
-
-Blender now imports the workspace files directly. After an edit, save your scene and restart Blender to reload all Python modules. Build the ZIP when you need a distributable package.
-
-### Run the headless test
-
-```powershell
-$env:SOFA_ROOT = (Resolve-Path '.local/sofa/SOFA_v26.06.00_Win64').Path
-$env:SOFABLEND_PYTHON = (Resolve-Path '.local/sofa-python/Scripts/python.exe').Path
-blender --background --factory-startup --python-exit-code 1 --python tests/test_flap.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_colliders.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_needle.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_timeline.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_recording.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_bodies.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_gmsh.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_interaction.py
-blender --background --factory-startup --python-exit-code 1 --python tests/test_cutting.py
-blender --command extension build --source-dir addons/sofablend --output-dir dist
-```
-
-The design document describes subsequent milestones for puncturing and suturing.
+![A recorded SOFA cut playing back in Blender’s viewport](docs/media/blender-viewport.jpg)
 
 ## License and credit
 
 Copyright © 2026 Denis Cliofas and contributors. The add-on is released under [GPL-3.0-or-later](LICENSE). The SOFA runtime and optional plugins are separate downloads.
 
-If you use SOFA for Blender in a video, paper, or demo, please credit **Denis Cliofas** and link to the project. GitHub also provides citation formats through [CITATION.cff](CITATION.cff).
+If you use SOFA for Blender in a video, paper, or demo, please credit **Denis Cliofas** and link to the project. See [CITATION.cff](CITATION.cff).
