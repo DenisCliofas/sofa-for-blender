@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+from math import ceil
+import time
+import traceback
+
+import bpy
+from bpy.app.handlers import persistent
+import numpy as np
+
+from .backend import Backend
+from .frames import object_to_sofa, sofa_to_object
+from .interaction import Interaction, TRANSFORM_CHANNELS
+from .needle import NeedleInteraction
+from .props import backend_paths
+from .scene_build import (
+    JAW_TAG, PLANE_TAG, SPHERE_TAG, build_scene, mesh_coordinates, mesh_triangles, plane_pose, rigid_pose,
+    sphere_center, world_matrix,
+)
+
+active = None
+status = ""
+
+
+class Session:
+    def __init__(self, context, *, frame_seconds=None):
+        self.scene = context.scene
+        self.timeline = frame_seconds is not None
+        self.frame_positions = None
+        context.view_layer.update()
+        depsgraph = context.evaluated_depsgraph_get() if self.timeline else None
+        spec, self.bodies, self.spheres, self.rigids = build_scene(self.scene, depsgraph)
+        self.interaction = Interaction(self.scene, spec, self.bodies)
+        self.jaw_spheres = {index: obj.parent for index, (obj, _) in enumerate(self.spheres) if JAW_TAG in obj}
+        self.scale = self.scene.unit_settings.scale_length
+        self.needles = NeedleInteraction(self.scene, spec["bodies"], self.scale)
+        self.planes = [obj for obj in self.scene.objects if PLANE_TAG in obj]
+        collider_objects = [obj for obj, _ in (*self.spheres, *self.rigids)] + self.planes + list(self.needles.needles)
+        self.collider_transforms = {
+            obj: (obj.rotation_mode, {name: tuple(getattr(obj, name)) for name in TRANSFORM_CHANNELS})
+            for obj in collider_objects
+        }
+        spec["planes"] = [{"pose": plane_pose(obj, self.scale, depsgraph), "stiffness": obj.sofablend_plane_stiffness}
+                          for obj in self.planes]
+        self.box_jaws = [(jaw, obj, mesh_coordinates(jaw.data)) for obj, jaws in self.interaction.jaws.items()
+                         for jaw in jaws if SPHERE_TAG not in jaw]
+        spec["box_jaws"] = [{"vertices": object_to_sofa(vertices, world_matrix(jaw, depsgraph), self.scale).tolist(),
+                             "triangles": mesh_triangles(jaw.data).tolist(),
+                             "closed": obj.sofablend_grasper_closed}
+                            for jaw, obj, vertices in self.box_jaws]
+        self.count = self.scene.sofablend.substeps
+        if self.timeline:
+            self.count = max(1, ceil(frame_seconds / spec["dt"]))
+            spec["dt"] = frame_seconds / self.count
+        self.interval = spec["dt"] * self.count
+        self.paused = False
+        self.steps = 0
+        self.recording = None
+        self.solve_ms = self.transfer_ms = self.write_ms = 0.0
+        self.contact_iterations = 0
+        self.removed_tets = 0
+        self.refined_tets = 0
+        self.cut_notice = ""
+        self.pending_cut = None
+        self.cut_surfaces = {}
+        self.contact_limit = spec["contact_iterations"]
+        self.backend = Backend(*backend_paths(context))
+        from .timeline import cache_modifier
+
+        self.cache_visibility = [(modifier, modifier.show_viewport) for body in self.bodies
+                                 if (modifier := cache_modifier(body.obj)) is not None]
+        try:
+            for modifier, _ in self.cache_visibility:
+                modifier.show_viewport = False
+            self.backend.build(spec)
+            if not self.timeline:
+                self.needles.start_overlay()
+        except Exception:
+            try:
+                self.backend.stop()
+            finally:
+                self.restore_cache_visibility()
+            raise
+
+    def step(self, *, defer_refinement=False, depsgraph=None):
+        for body in self.bodies:
+            cut_surface = self.cut_surfaces.get(body.obj)
+            expected = cut_surface[0] if cut_surface is not None else body.mesh
+            if (body.obj.data != expected or body.obj.mode != "OBJECT"
+                    or len(body.mesh.vertices) != len(body.rest)):
+                raise RuntimeError("Keep simulation meshes in Object Mode with their original topology")
+        if self.pending_cut is not None:
+            if not self.backend.step_ready():
+                if time.perf_counter() - self.pending_cut > 15:
+                    raise RuntimeError("MeshRefinement did not finish in 15 seconds")
+                return False
+            start = self.pending_cut
+            self.apply_step(start, refined=True)
+            self.pending_cut = None
+            return True
+        if self.needles.stitches:
+            from .stitch import finish_stitches
+
+            completed = self.needles.advance_stitches(self.interval)
+            bpy.context.view_layer.update()
+            if completed:
+                finish_stitches(completed)
+        centers = [sphere_center(obj, self.scale, depsgraph) for obj, _ in self.spheres]
+        poses = [rigid_pose(world_matrix(obj, depsgraph), self.scale) for obj, _ in self.rigids]
+        start = time.perf_counter()
+        commands = self.interaction.commands(self.scene.sofablend.grasp_stiffness)
+        commands["needle_holds"] = self.needles.commands(self.interaction.positions)
+        commands["planes"] = [plane_pose(obj, self.scale, depsgraph) for obj in self.planes]
+        commands["closed_jaws"] = [index for index, grasper in self.jaw_spheres.items()
+                                   if grasper.sofablend_grasper_closed]
+        commands["box_jaws"] = [{"vertices": object_to_sofa(vertices, world_matrix(jaw, depsgraph), self.scale).tolist(),
+                                 "closed": grasper.sofablend_grasper_closed}
+                                for jaw, grasper, vertices in self.box_jaws]
+        refined = bool(commands["refined_cuts"])
+        self.backend.begin_step(centers, poses, self.count, commands)
+        if refined and defer_refinement:
+            self.cut_notice = ""
+            self.pending_cut = start
+            return False
+        self.apply_step(start, refined=refined)
+        return True
+
+    def apply_step(self, start, *, refined):
+        positions, reply = self.backend.finish_step()
+        after_step = time.perf_counter()
+        self.solve_ms = reply["solve_ms"]
+        self.contact_iterations = reply["contact_iterations"]
+        if self.timeline and reply["cuts"]:
+            raise RuntimeError("Timeline cache requires fixed topology. Turn off the Blade and Melting Sphere before baking.")
+        self.interaction.update_positions(positions, reply["added"])
+        self.needles.positions = self.interaction.positions
+        if refined:
+            self.cut_notice = " ".join(reply["cut_notices"])
+        for change in reply["cuts"]:
+            self.update_cut_meshes(change)
+        if self.timeline:
+            self.frame_positions = positions
+        else:
+            self.write_live_meshes(positions)
+        self.steps += self.count
+        if self.recording is not None:
+            self.recording.sample(topology_changed=bool(reply["cuts"]))
+        self.transfer_ms = max(0.0, (after_step - start) * 1000 - self.solve_ms)
+        self.write_ms = (time.perf_counter() - after_step) * 1000
+
+    def write_live_meshes(self, positions):
+        first = 0
+        for body in self.bodies:
+            last = first + len(body.rest)
+            cut_surface = self.cut_surfaces.get(body.obj)
+            if cut_surface is None:
+                body.write(sofa_to_object(positions[first:last], body.matrix, self.scale))
+            else:
+                mesh, index, vertices = cut_surface
+                coordinates = sofa_to_object(self.interaction.positions[index][vertices], body.matrix, self.scale)
+                mesh.vertices.foreach_set("co", np.ascontiguousarray(coordinates, dtype=np.float32).ravel())
+                mesh.update()
+            first = last
+
+    def update_cut_meshes(self, change):
+        index = change["body"]
+        boundary = np.asarray(change["boundary"], dtype=int).reshape(-1, 3)
+        vertices, faces = np.unique(boundary.ravel(), return_inverse=True)
+        self.interaction.update_surface(index, change["vertices"], boundary)
+        self.needles.update_topology(index, boundary)
+        self.removed_tets += change["removed"]
+        if change["refined"]:
+            self.refined_tets = change["refined"]
+        for body in self.interaction.body_outputs[index]:
+            previous = self.cut_surfaces.get(body.obj)
+            if previous is None:
+                mesh = bpy.data.meshes.new(f"{body.mesh.name} Cut Preview")
+                for material in body.mesh.materials:
+                    mesh.materials.append(material)
+            else:
+                mesh = previous[0]
+                mesh.clear_geometry()
+            self.cut_surfaces[body.obj] = (mesh, index, vertices)
+            coordinates = sofa_to_object(self.interaction.positions[index][vertices], body.matrix, self.scale)
+            faces_for_mesh = faces.reshape(-1, 3)
+            if body.matrix.determinant() < 0:
+                faces_for_mesh = faces_for_mesh[:, ::-1]
+            mesh.from_pydata(coordinates.tolist(), [], faces_for_mesh.tolist())
+            if previous is None:
+                body.obj.data = mesh
+
+    def close(self):
+        try:
+            try:
+                if self.recording is not None:
+                    self.recording.close()
+            finally:
+                self.backend.stop(cancel=self.pending_cut is not None)
+        finally:
+            self.restore_cache_visibility()
+            if not self.timeline:
+                self.restore_live_objects()
+
+    def restore_cache_visibility(self):
+        for modifier, visible in self.cache_visibility:
+            try:
+                modifier.show_viewport = visible
+            except ReferenceError:
+                continue
+
+    def restore_live_objects(self):
+        self.needles.close_overlay()
+        for obj, (rotation_mode, channels, closed) in self.interaction.graspers.items():
+            try:
+                obj.rotation_mode = rotation_mode
+                for name, value in channels.items():
+                    setattr(obj, name, value)
+                obj.sofablend_grasper_closed = closed
+            except ReferenceError:
+                continue
+        for obj, (rotation_mode, channels) in self.collider_transforms.items():
+            try:
+                obj.rotation_mode = rotation_mode
+                for name, value in channels.items():
+                    setattr(obj, name, value)
+            except ReferenceError:
+                continue
+        for obj, (rotation_mode, channels, enabled) in self.interaction.cutters.items():
+            try:
+                obj.rotation_mode = rotation_mode
+                for name, value in channels.items():
+                    setattr(obj, name, value)
+                obj.sofablend_cutter_enabled = enabled
+            except ReferenceError:
+                continue
+        for body in self.bodies:
+            cut_surface = self.cut_surfaces.get(body.obj)
+            try:
+                if cut_surface is not None and body.obj.data == cut_surface[0]:
+                    body.obj.data = body.mesh
+                body.obj.matrix_basis = body.basis
+                if len(body.mesh.vertices) == len(body.rest):
+                    body.write(body.rest)
+            except ReferenceError:
+                continue
+            finally:
+                if cut_surface is not None and cut_surface[0].users == 0:
+                    bpy.data.meshes.remove(cut_surface[0])
+
+
+def redraw():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+
+def tick():
+    global status
+    if active is None:
+        return None
+    if active.paused:
+        return 0.15
+    begin = time.perf_counter()
+    try:
+        if bpy.context.scene != active.scene:
+            stop(from_timer=True)
+            return None
+        bpy.context.view_layer.update()
+        complete = active.step(defer_refinement=True)
+        redraw()
+        if not complete:
+            return 0.02
+        return max(0.001, active.interval - (time.perf_counter() - begin))
+    except Exception as error:
+        traceback.print_exc()
+        status = str(error).splitlines()[0]
+        stop(from_timer=True)
+        return None
+
+
+def idle():
+    from .timeline import running_bake
+
+    return active is None and running_bake is None
+
+
+def play(context, *, use_timer=True):
+    global active, status
+    from .timeline import running_bake
+
+    if running_bake is not None:
+        raise RuntimeError("Finish or cancel the timeline bake before starting live Play")
+    if active is not None:
+        if active.scene != context.scene:
+            raise RuntimeError("SOFA is playing in another scene")
+        active.paused = False
+    else:
+        active = Session(context)
+        if use_timer:
+            bpy.app.timers.register(tick, first_interval=active.interval)
+    status = ""
+    redraw()
+
+
+def stop(*, from_timer=False):
+    global active
+    if active is None:
+        return
+    from .stitch import running_stitch
+    from .tissue_tool import running_tool
+
+    if running_stitch is not None:
+        running_stitch.close(cancel=True)
+    if running_tool is not None:
+        running_tool.close()
+    current, active = active, None
+    if not from_timer and bpy.app.timers.is_registered(tick):
+        bpy.app.timers.unregister(tick)
+    current.close()
+    redraw()
+
+
+@persistent
+def stop_before_change(_):
+    global status
+    from .timeline import cancel_bake
+
+    cancel_bake()
+    stop()
+    status = ""
+
+
+HANDLERS = (bpy.app.handlers.load_pre, bpy.app.handlers.save_pre,
+            bpy.app.handlers.undo_pre, bpy.app.handlers.redo_pre)

@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use SOFA for Blender, please cite it as below."
+title: "SOFA for Blender"
+type: software
+authors:
+  - given-names: Denis
+    family-names: Cliofas
+repository-code: "https://github.com/DenisCliofas/sofa-for-blender"
+license: GPL-3.0-or-later

@@ -1,0 +1,5 @@
+__pycache__/
+/.local/
+/dist/
+/sofablend-cache/
+*.blend1
