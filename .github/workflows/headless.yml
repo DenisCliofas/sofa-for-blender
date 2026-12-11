@@ -62,7 +62,12 @@ jobs:
             $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
             if ($actual -ne $package.Sha256) { throw "SHA-256 mismatch for $($package.Name). Got $actual" }
             Write-Host "Extracting verified $($package.Name)"
-            python -c "import shutil, sys; shutil.unpack_archive(sys.argv[1], sys.argv[2])" $archive $package.Destination
+            if ($IsLinux -and $archive.EndsWith('.zip')) {
+              # SOFA ships its Linux shared-library links inside the ZIP.
+              unzip -q $archive -d $package.Destination
+            } else {
+              python -c "import shutil, sys; shutil.unpack_archive(sys.argv[1], sys.argv[2])" $archive $package.Destination
+            }
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: Test simulation, mapping, and meshing
