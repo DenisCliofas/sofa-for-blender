@@ -42,6 +42,12 @@ The demo uses the core setup above. See the [user guide](docs/user-guide.md) for
 - Grab, poke, cut, melt, or puncture tissue in the viewport.
 - Bake deformation or record changing topology for timeline playback and rendering.
 
+## Use cases
+
+- **Soft-part prototyping.** See how a flexible flap, pad, or grip deforms when a moving part presses against it.
+- **Interactive tissue demos.** Show how tissue responds when a tool grabs, cuts, or punctures it.
+- **Animation and rendering.** Record a deformation or cut, then scrub it on Blender’s timeline and render it from different angles.
+
 ![A recorded SOFA cut playing back in Blender’s viewport](docs/media/blender-viewport.jpg)
 
 ## License and credit
