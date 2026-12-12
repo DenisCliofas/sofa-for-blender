@@ -7,7 +7,7 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 | 0.7 | Improve simulation stability, diagnostics, and dense-scene performance | **8.75/10** |
 | 0.8 | Make runtime installation and the first simulation reproducible | **8.75/10** |
 | 0.9 | Record tool motion and make timeline caches portable | **8.5/10** |
-| 1.0 RC | Validate a clean install from the release ZIP and publish a prerelease | In validation |
+| 1.0 RC | Validate a clean install from the release ZIP and publish a prerelease | **8.75/10** |
 
 ## 0.7 evidence
 
@@ -29,3 +29,10 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 - Stability and diagnostics 2.25/2.5. Tool poses are captured before each worker request. Existing authored Actions are preserved. The cache collector verifies the source files before repointing the project.
 - Usability 2/2.5. Tool recording is optional. Save the `.blend` after collecting and transfer it together with `sofablend-cache`.
 - Verification 2/2.5. The local tests replayed both cache formats after moving the project. They also checked that tool poses survive save and reopen, and that a cancelled retake preserves the previous cache.
+
+## 1.0 RC evidence
+
+- Core workflows 2.25/2.5. The packaged add-on covers simulation, meshing, tissue interaction, timeline baking, live recording, and cache collection.
+- Stability and diagnostics 2.25/2.5. The release checks cover worker cancellation, exact restoration on Stop, and portable playback. Dense free motion is still the main performance limitation.
+- Usability 2/2.5. The release includes a verified runtime setup script and a short quick start. Python and optional meshing or refinement dependencies are installed separately.
+- Verification 2.25/2.5. Blender installed and ran the exact release ZIP in a clean Windows profile. All 10 local Blender 5.3 tests passed, and the packaged smoke test and regression suite ran on Windows and Linux with Blender 4.5 LTS. macOS remains unverified. [Release validation](https://github.com/DenisCliofas/sofa-for-blender/actions/runs/48941422989)
