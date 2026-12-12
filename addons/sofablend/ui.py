@@ -449,12 +449,14 @@ def draw_timeline(layout, context, current):
     if not bpy.data.filepath and not settings.timeline_cache_directory:
         layout.label(text="Save the file or choose a cache folder", icon="INFO")
     layout.prop(settings, "timeline_cache_directory", text="", placeholder="Cache folder beside .blend")
+    layout.prop(settings, "record_tool_motion")
     layout.operator("sofablend.record_live", icon="REC")
     if current is None:
         layout.separator()
         layout.label(text=f"Fixed topology · Frames {scene.frame_start}–{scene.frame_end}")
         layout.operator("sofablend.bake_timeline")
         if any(timeline.cache_modifier(obj) is not None for obj in scene.objects):
+            layout.operator("sofablend.collect_timeline_caches", icon="FILE_FOLDER")
             layout.operator("sofablend.remove_timeline_cache", icon="X")
 
 
@@ -656,7 +658,8 @@ CLASSES = (
     SOFABLEND_OT_sphere, SOFABLEND_OT_grasper, SOFABLEND_OT_tissue_tool, SOFABLEND_OT_add_cutter,
     SOFABLEND_OT_upgrade_grasper, SOFABLEND_OT_refined_cut, SOFABLEND_OT_add_collider, SOFABLEND_OT_needle,
     stitch.SOFABLEND_OT_stitch,
-    timeline.SOFABLEND_OT_bake_timeline, timeline.SOFABLEND_OT_remove_timeline_cache, *recording.CLASSES,
+    timeline.SOFABLEND_OT_bake_timeline, timeline.SOFABLEND_OT_remove_timeline_cache,
+    timeline.SOFABLEND_OT_collect_timeline_caches, *recording.CLASSES,
     SOFABLEND_OT_add_body, SOFABLEND_OT_remove_body, SOFABLEND_OT_add_collection,
     SOFABLEND_OT_tetrahedralize, SOFABLEND_OT_import_gmsh, SOFABLEND_OT_check_runtime, SOFABLEND_OT_copy_failure,
     *FIXATION_CLASSES, SOFABLEND_UL_bodies, SOFABLEND_PT_main,

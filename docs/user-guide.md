@@ -81,7 +81,13 @@ Timeline baking supports fixed-topology meshes and one-way coupling from Blender
 2. In **SOFA → Timeline**, click **Record Live**. This starts or joins live Play. Use the Tissue Tool, Blade, or Melting Sphere as usual.
 3. Click **Finish Recording** in Timeline or **Finish** in the playback controls to return to the start of the take. Use Blender's timeline to scrub, play, or render it. Finish the take before saving the Blender file, and keep the generated `recording.usda` with it. **Cancel Recording** discards the take.
 
-The recording samples the SOFA meshes in simulation time, including the geometry created by cuts. Blender plays it through a native Mesh Sequence Cache modifier while the original mesh stays editable. A completed take replaces the active SOFA cache on the recorded meshes. The recording contains soft-body geometry. Tool motion, editable tool commands, and surface attributes such as UVs on new cut faces are outside the recording.
+The recording samples the SOFA meshes in simulation time, including geometry created by cuts. Blender plays it through a native Mesh Sequence Cache modifier while the original mesh stays editable. A completed take replaces the active SOFA cache on the recorded meshes. The cache contains geometry, including the new cut faces. Surface attributes such as UVs on those faces and editable tool commands are outside the recording.
+
+Enable **Record Tool Motion** before starting a take to save motion from colliders, blades, melting spheres, graspers, and needles as editable Blender Actions. The recorder samples location, rotation, and scale as each physics update starts. Tools with an existing Blender Action, NLA tracks, or drivers keep their animation. Rerecording a SOFA Action archives the previous take in Blender's Action list. The mouse-driven Tissue Tool produces mesh deformation in the recording.
+
+### Move a project with its SOFA caches
+
+With playback stopped and the project saved, choose **SOFA → Timeline → Collect Cache Files**, then save the project again. Blender copies externally stored SOFA caches into `sofablend-cache` beside the `.blend` and updates their paths. Copy or move the `.blend` and the `sofablend-cache` folder together. Tool Actions travel in the `.blend`; a project may still have its own other linked assets.
 
 ## Bodies, materials, and collisions
 

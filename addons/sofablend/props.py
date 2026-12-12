@@ -90,6 +90,10 @@ class SofaSettings(bpy.types.PropertyGroup):
         name="Cache Directory", subtype="DIR_PATH",
         description="Folder for native Blender mesh caches. Leave empty to use sofablend-cache beside the saved Blender file",
     )
+    record_tool_motion: BoolProperty(
+        name="Record Tool Motion",
+        description="Save moving tools as editable actions. Tools with existing Blender animation are skipped",
+    )
     attachment_name: StringProperty(name="Attachment Name", default="Seam", maxlen=48)
     tissue_mode: EnumProperty(name="Tissue Mode", items=[
         ("GRAB", "Grab", "Pull nearby tet vertices in the view plane"),

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from contextlib import ExitStack
 from pathlib import Path
+from shutil import copy2, rmtree
 import struct
 from tempfile import mkdtemp
 
@@ -243,6 +244,67 @@ class SOFABLEND_OT_remove_timeline_cache(bpy.types.Operator):
             modifier = cache_modifier(obj)
             if modifier is not None and obj.is_editable:
                 obj.modifiers.remove(modifier)
+        return {"FINISHED"}
+
+
+class SOFABLEND_OT_collect_timeline_caches(bpy.types.Operator):
+    bl_idname = "sofablend.collect_timeline_caches"
+    bl_label = "Collect Cache Files"
+    bl_description = "Copy this scene's SOFA caches beside the saved Blender file and use relative paths"
+    bl_options = {"UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return (session.idle() and context.mode == "OBJECT" and bool(bpy.data.filepath)
+                and any(cache_modifier(obj) is not None for obj in context.scene.objects))
+
+    def execute(self, context):
+        root = Path(bpy.data.filepath).resolve().parent / "sofablend-cache"
+        targets = {}
+        changes = []
+        folder = None
+        try:
+            if root.resolve() != root:
+                raise ValueError("Use a local sofablend-cache folder beside the Blender file")
+            for obj in context.scene.objects:
+                modifier = cache_modifier(obj)
+                if modifier is None:
+                    continue
+                target = modifier if modifier.type == "MESH_CACHE" else modifier.cache_file
+                if target is None or not target.filepath:
+                    raise ValueError(f"{obj.name} has no SOFA cache file")
+                owner = target.id_data
+                if not owner.is_editable:
+                    raise ValueError(f"{obj.name} uses a linked SOFA cache. Make it local first.")
+                source = Path(bpy.path.abspath(target.filepath, library=owner.library)).resolve()
+                if not source.is_file():
+                    raise ValueError(f"Cache file missing for {obj.name}: {source.name}")
+                targets[target] = source
+
+            copies = {}
+            for source in dict.fromkeys(targets.values()):
+                if source.is_relative_to(root):
+                    copies[source] = source
+                    continue
+                if folder is None:
+                    root.mkdir(exist_ok=True)
+                    folder = Path(mkdtemp(prefix="collected-", dir=root))
+                destination = folder / f"{len(copies) + 1:03d}-{source.name}"
+                copy2(source, destination)
+                copies[source] = destination
+            for target, source in targets.items():
+                new = cache_path(copies[source])
+                if target.filepath != new:
+                    changes.append((target, target.filepath))
+                    target.filepath = new
+        except (OSError, ValueError, RuntimeError) as error:
+            for target, old in reversed(changes):
+                target.filepath = old
+            if folder is not None:
+                rmtree(folder, ignore_errors=True)
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{len(copies)} SOFA cache files ready beside the Blender file. Save the project to keep the paths.")
         return {"FINISHED"}
 
 

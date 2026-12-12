@@ -154,6 +154,8 @@ class Session:
             ("needle grip", commands["needle_holds"]),
         )
         self.step_activity = ", ".join(name for name, enabled in actions if enabled) or "Physics update"
+        if self.recording is not None:
+            self.recording.capture_tools()
         start = time.perf_counter()
         self.prepare_ms = (start - self.step_started) * 1000
         background = background or (refined and defer_refinement)

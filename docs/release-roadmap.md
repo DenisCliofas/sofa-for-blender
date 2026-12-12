@@ -5,8 +5,8 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 | Milestone | Goal | Score |
 | --- | --- | --- |
 | 0.7 | Improve simulation stability, diagnostics, and dense-scene performance | **8.75/10** |
-| 0.8 | Make runtime installation and the first simulation reproducible | In progress |
-| 0.9 | Record tool motion and make timeline caches portable | Pending |
+| 0.8 | Make runtime installation and the first simulation reproducible | **8.75/10** |
+| 0.9 | Record tool motion and make timeline caches portable | In progress |
 | 1.0 RC | Validate a clean install from the release ZIP and publish a prerelease | Pending |
 
 ## 0.7 evidence
@@ -15,3 +15,10 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 - Stability and diagnostics 2.25/2.5. Non-finite output names the affected body and mesh. The Debug tab copies solver settings, active tools, and timings for failure reports.
 - Usability 2/2.5. In the headless 12,288-tet flap test, contact updates fell from 1.49 s to 0.95 s and the 95th-percentile callback fell from 1.51 s to 1.19 ms. Dense free motion still took about 0.74 s per update.
 - Verification 2.25/2.5. The source tests passed on Linux and Windows with Blender 4.5 LTS. The [flap benchmark](../tests/benchmark_simulation.py) reproduces the headless comparison. [GitHub Actions](https://github.com/DenisCliofas/sofa-for-blender/actions/runs/48880540597)
+
+## 0.8 evidence
+
+- Core workflows 2.25/2.5. The setup script installs a supported runtime and Blender finds it in Automatic mode. Custom mode supports a separately installed runtime.
+- Stability and diagnostics 2.25/2.5. Setup verifies the archive before extraction and checks the Python environment before activating it. A bad archive was rejected and a working installation was reused on rerun.
+- Usability 2/2.5. The setup script removes manual path entry for managed installs. A separate Python 3.12 installation is required.
+- Verification 2.25/2.5. A clean profile installed the real extension ZIP, checked the runtime, and simulated the demo on Windows and Linux. The complete online setup also passed locally on Windows. [GitHub Actions](https://github.com/DenisCliofas/sofa-for-blender/actions/runs/48881674992)

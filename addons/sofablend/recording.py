@@ -9,6 +9,7 @@ import numpy as np
 
 from . import session, timeline
 from .scene_build import mesh_coordinates
+from .tool_motion import attach_actions, start_tracks
 
 
 class MeshTrack:
@@ -70,9 +71,11 @@ class Recording:
         self.folder = timeline.cache_folder(self.scene)
         self.path = self.folder / "recording.usda"
         self.committed = False
+        self.motion_count = 0
         try:
             self.tracks = [MeshTrack(body.obj, i, self.files, self.folder)
                            for i, body in enumerate(solver.bodies, 1)]
+            self.tool_tracks = start_tracks(solver) if self.scene.sofablend.record_tool_motion else []
             self.sample(topology_changed=True)
         except Exception:
             self.close()
@@ -87,7 +90,13 @@ class Recording:
         frame = self.start + seconds * self.fps
         for track in self.tracks:
             track.sample(frame, self.frame, topology_changed)
+        for track in self.tool_tracks:
+            track.sample(frame)
         self.frame = frame
+
+    def capture_tools(self):
+        for track in self.tool_tracks:
+            track.capture()
 
     def write_stage(self):
         with self.path.open("w", encoding="ascii", newline="\n") as output:
@@ -116,6 +125,7 @@ class Recording:
                 new.object_path = f"/{track.name}"
                 new.read_data = {"VERT", "POLY"}
                 obj.modifiers.move(len(obj.modifiers) - 1, 0)
+            self.motion_count = attach_actions(self.tool_tracks)
         except Exception:
             for obj, _, new in reversed(pending):
                 obj.modifiers.remove(new)
@@ -208,7 +218,8 @@ class SOFABLEND_OT_finish_recording(RecordingOperator, bpy.types.Operator):
         except (OSError, RuntimeError, ValueError) as error:
             self.report({"ERROR"}, str(error).splitlines()[0])
             return {"CANCELLED"}
-        self.report({"INFO"}, f"Recorded SOFA frames {recording.start}–{recording.end}")
+        motion = f" with {recording.motion_count} animated tools" if recording.motion_count else ""
+        self.report({"INFO"}, f"Recorded SOFA frames {recording.start}–{recording.end}{motion}")
         return {"FINISHED"}
 
 

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from math import floor
 from pathlib import Path
+from shutil import copytree
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 
 import bpy
 import numpy as np
@@ -11,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addons"))
 import sofablend
 from sofablend import session, timeline
 from sofablend.scene_build import mesh_coordinates
-from sofablend.tools import create_demo
+from sofablend.tools import create_demo, create_sphere
 
 
 def snapshot(mesh):
@@ -33,7 +35,12 @@ def test(directory):
     scene.render.fps, scene.render.fps_base = 30, 1.001
     scene.frame_set(11)
     flap, sphere = create_demo(scene)
-    bpy.data.objects.remove(sphere, do_unlink=True)
+    animated = create_sphere(scene, (100, 0, 15))
+    animated.keyframe_insert("location", frame=11)
+    original_action = animated.animation_data.action
+    sphere_name = sphere.name
+    scene.sofablend.record_tool_motion = True
+    scene.sofablend.timeline_cache_directory = str(directory / "external")
     original = flap.data
     before = snapshot(original)
     render = bpy.data.objects.new("Mapped Tissue", original.copy())
@@ -42,13 +49,24 @@ def test(directory):
     item.render_mesh = render
     render_original = render.data
     flap_name, render_name = flap.name, render.name
-    filepath = str(directory / "recording.blend")
+    project = directory / "project"
+    project.mkdir()
+    filepath = str(project / "recording.blend")
     context.preferences.filepaths.save_version = 0
     assert bpy.ops.wm.save_as_mainfile(filepath=filepath) == {"FINISHED"}
 
     assert bpy.ops.sofablend.record_live() == {"FINISHED"}
     current = session.active
     take = current.recording
+    sphere.location.z = 15
+    sphere.rotation_euler.y = 0.3
+    assert session.live_tick() is not None and current.pending_step is not None
+    sphere.location.z = 20
+    deadline = monotonic() + 5
+    while current.pending_step is not None:
+        assert monotonic() < deadline and session.live_tick() is not None, session.status
+        sleep(0.004)
+    motion_frame = take.frame
     for _ in range(5):
         current.step()
     uncut = snapshot(flap.data)
@@ -71,12 +89,20 @@ def test(directory):
     assert np.array_equal(mesh_coordinates(original), before[0])
     modifier = timeline.cache_modifier(flap)
     assert modifier.type == "MESH_SEQUENCE_CACHE"
+    assert bpy.ops.sofablend.collect_timeline_caches() == {"FINISHED"}
     assert modifier.cache_file.filepath.startswith("//sofablend-cache/")
     assert timeline.cache_modifier(render).cache_file == modifier.cache_file
+    assert bpy.ops.sofablend.collect_timeline_caches() == {"FINISHED"}
+    assert len(list((project / "sofablend-cache").rglob("*.usda"))) == 1
+    assert animated.animation_data.action == original_action
+    scene.frame_set(floor(motion_frame), subframe=motion_frame % 1)
+    assert np.isclose(sphere.location.z, 15, atol=1e-4)
+    assert np.isclose(sphere.rotation_euler.y, 0.3, atol=1e-4)
     for frame, expected in ((take.end, after), (take.start, before), (take.end, after)):
         scene.frame_set(frame)
         check(flap, expected)
     check(render, render_after)
+    assert np.isclose(sphere.location.z, 20, atol=1e-4)
     scene.frame_set(floor(uncut_frame), subframe=uncut_frame % 1)
     check(flap, uncut)
     scene.frame_set(take.end)
@@ -91,10 +117,15 @@ def test(directory):
     check(flap, after)
 
     assert bpy.ops.wm.save_as_mainfile(filepath=filepath) == {"FINISHED"}
-    assert bpy.ops.wm.open_mainfile(filepath=filepath) == {"FINISHED"}
+    relocated = directory / "relocated"
+    copytree(project, relocated)
+    assert bpy.ops.wm.open_mainfile(filepath=str(relocated / "recording.blend")) == {"FINISHED"}
     bpy.context.scene.frame_set(take.end)
     check(bpy.data.objects[flap_name], after)
     check(bpy.data.objects[render_name], render_after)
+    assert np.isclose(bpy.data.objects[sphere_name].location.z, 20, atol=1e-4)
+    collected = timeline.cache_modifier(bpy.data.objects[flap_name]).cache_file
+    assert Path(bpy.path.abspath(collected.filepath)).is_relative_to(relocated)
     assert bpy.ops.sofablend.remove_timeline_cache() == {"FINISHED"}
     assert timeline.cache_modifier(bpy.data.objects[flap_name]) is None and take.path.is_file()
     print(f"Recorded and replayed {len(before[1])} → {len(after[1])} faces on frames {take.start}–{take.end}.")
