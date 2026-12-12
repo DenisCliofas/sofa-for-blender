@@ -125,7 +125,7 @@ def test(directory):
     check(bpy.data.objects[render_name], render_after)
     assert np.isclose(bpy.data.objects[sphere_name].location.z, 20, atol=1e-4)
     collected = timeline.cache_modifier(bpy.data.objects[flap_name]).cache_file
-    assert Path(bpy.path.abspath(collected.filepath)).is_relative_to(relocated)
+    assert Path(bpy.path.abspath(collected.filepath)).resolve().is_relative_to(relocated.resolve())
     assert bpy.ops.sofablend.remove_timeline_cache() == {"FINISHED"}
     assert timeline.cache_modifier(bpy.data.objects[flap_name]) is None and take.path.is_file()
     print(f"Recorded and replayed {len(before[1])} → {len(after[1])} faces on frames {take.start}–{take.end}.")

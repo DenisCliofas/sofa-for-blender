@@ -2,47 +2,31 @@
 
 Run interactive SOFA soft-body simulations inside Blender.
 
-[Download 0.6.0 RC 1](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1) · [Watch the liver showcase](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-liver.mp4) · [User guide](docs/user-guide.md)
+[Download 1.0 RC 1](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.1) · [Watch the liver showcase](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-liver.mp4) · [User guide](docs/user-guide.md)
 
 [![Animated liver demo showing probe contact and a refined cut. Open the full video.](docs/media/liver-preview.gif)](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-liver.mp4)
 
 ## Requirements
 
-Windows 64-bit is the quick-start setup below. This release candidate was tested with Blender 5.3 and SOFA 26.06 on Windows.
-
 - [Blender 4.5 or later](https://www.blender.org/download/)
-- [SOFA 26.06.00](https://github.com/sofa-framework/sofa/releases/tag/v26.06.00) with SofaPython3 included. On Windows, download `SOFA_v26.06.00_Win64.zip`.
-- [64-bit Python 3.12](https://www.python.org/downloads/release/python-31210/) with pip and the Windows Python launcher
-- [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+- [64-bit Python 3.12](https://www.python.org/downloads/release/python-31210/)
+- Windows x64 requires the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). Linux x64 requires `unzip` and the [SOFA system dependencies](https://github.com/sofa-framework/sofa/releases/tag/v26.06.00#required-dependencies-).
 
 ## Install on Windows
 
-### SOFA runtime
+1. Download `setup_runtime.py` and `sofablend-1.0.0-rc.1.zip` from the [release page](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.1).
+2. In PowerShell, run `py -3.12 .\setup_runtime.py` from the download folder. It installs and verifies SOFA 26.06 and its Python dependencies.
+3. In Blender, choose **Edit → Preferences → Get Extensions → Install from Disk** and select the add-on ZIP. Under **Add-ons → SOFA for Blender**, leave **SOFA Runtime** on **Automatic** and click **Check SOFA Runtime**.
+4. In the 3D Viewport, press **N** and choose **SOFA → Sim → Create Demo Flap → Play**. Press **G**, then **Z**, and move the selected sphere down to press the flap.
 
-1. Install Blender, Python 3.12, and the Visual C++ Redistributable. Unzip the SOFA download to a permanent folder.
-2. Open PowerShell and install the Python dependencies:
-
-   ```powershell
-   $venv = Join-Path $env:USERPROFILE "sofablend-python"
-   py -3.12 -m venv $venv
-   & "$venv\Scripts\python.exe" -m pip install numpy scipy pybind11==2.12.0
-   Write-Output "$venv\Scripts\python.exe"
-   ```
-
-### Blender add-on
-
-1. Download **`sofablend-0.6.0-rc.1.zip`** from the [release page](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v0.6.0-rc.1). In Blender, choose **Edit → Preferences → Get Extensions → ▼ → Install from Disk** and select the ZIP.
-2. Go to **Preferences → Add-ons → SOFA for Blender**. Set **SOFA Runtime** to **Custom**. For **SOFA Folder**, choose the extracted folder containing `bin` and `plugins`. For **SOFA Python Executable**, use the path printed by PowerShell.
-3. Click **Check SOFA Runtime**. In the 3D Viewport, press **N** and choose **SOFA → Sim → Create Demo Flap → Play**. Move the selected sphere down with **G**, then **Z**, to press the flap.
-
-The demo uses the core setup above. See the [user guide](docs/user-guide.md) for optional dependencies, Linux or macOS setup, and development instructions.
+On Linux, run `python3.12 setup_runtime.py` for step 2. The [runtime setup guide](docs/install-runtime.md) covers offline archives and manually configured runtimes.
 
 ## Features
 
 - Simulate tetrahedral soft bodies with rigid colliders, pins, and attachments.
 - Generate tet meshes with fTetWild or import them from Gmsh.
 - Grab, poke, cut, melt, or puncture tissue in the viewport.
-- Bake deformation or record changing topology for timeline playback and rendering.
+- Bake deformation, record cuts and tool motion, and move timeline caches with the project.
 
 ## Use cases
 

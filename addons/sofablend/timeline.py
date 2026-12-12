@@ -293,7 +293,7 @@ class SOFABLEND_OT_collect_timeline_caches(bpy.types.Operator):
                 copy2(source, destination)
                 copies[source] = destination
             for target, source in targets.items():
-                new = cache_path(copies[source])
+                new = "//" + copies[source].relative_to(root.parent).as_posix()
                 if target.filepath != new:
                     changes.append((target, target.filepath))
                     target.filepath = new

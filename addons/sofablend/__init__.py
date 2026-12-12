@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Denis Cliofas and contributors
 bl_info = {
     "name": "SOFA for Blender",
-    "version": (0, 6, 0),
+    "version": (1, 0, 0),
     "blender": (4, 5, 0),
     "location": "3D Viewport > Sidebar > SOFA",
     "description": "Simulate tetrahedral soft bodies with the SOFA Framework",

@@ -6,8 +6,8 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 | --- | --- | --- |
 | 0.7 | Improve simulation stability, diagnostics, and dense-scene performance | **8.75/10** |
 | 0.8 | Make runtime installation and the first simulation reproducible | **8.75/10** |
-| 0.9 | Record tool motion and make timeline caches portable | In progress |
-| 1.0 RC | Validate a clean install from the release ZIP and publish a prerelease | Pending |
+| 0.9 | Record tool motion and make timeline caches portable | **8.5/10** |
+| 1.0 RC | Validate a clean install from the release ZIP and publish a prerelease | In validation |
 
 ## 0.7 evidence
 
@@ -22,3 +22,10 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 - Stability and diagnostics 2.25/2.5. Setup verifies the archive before extraction and checks the Python environment before activating it. A bad archive was rejected and a working installation was reused on rerun.
 - Usability 2/2.5. The setup script removes manual path entry for managed installs. A separate Python 3.12 installation is required.
 - Verification 2.25/2.5. A clean profile installed the real extension ZIP, checked the runtime, and simulated the demo on Windows and Linux. The complete online setup also passed locally on Windows. [GitHub Actions](https://github.com/DenisCliofas/sofa-for-blender/actions/runs/48881674992)
+
+## 0.9 evidence
+
+- Core workflows 2.25/2.5. Record moving tools as native Actions and collect both fixed-topology MDD bakes and topology-changing USD recordings.
+- Stability and diagnostics 2.25/2.5. Tool poses are captured before each worker request. Existing authored Actions are preserved. The cache collector verifies the source files before repointing the project.
+- Usability 2/2.5. Tool recording is optional. Save the `.blend` after collecting and transfer it together with `sofablend-cache`.
+- Verification 2/2.5. The local tests replayed both cache formats after moving the project. They also checked that tool poses survive save and reopen, and that a cancelled retake preserves the previous cache.

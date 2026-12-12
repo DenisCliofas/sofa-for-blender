@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "sofablend"
-version = "0.6.0-rc.1"
+version = "1.0.0-rc.1"
 name = "SOFA for Blender"
 tagline = "Simulate tetrahedral soft bodies with the SOFA Framework"
 maintainer = "Denis Cliofas"

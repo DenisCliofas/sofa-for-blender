@@ -6,4 +6,5 @@ authors:
   - given-names: Denis
     family-names: Cliofas
 repository-code: "https://github.com/DenisCliofas/sofa-for-blender"
+version: "1.0.0-rc.1"
 license: GPL-3.0-or-later

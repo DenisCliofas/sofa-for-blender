@@ -89,14 +89,14 @@ def test(directory):
 
     flap_name = flap.name
     assert bpy.ops.sofablend.collect_timeline_caches() == {"FINISHED"}
-    assert modifier.filepath.startswith("//sofablend-cache/")
+    assert modifier.filepath.startswith("//sofablend-cache/"), modifier.filepath
     assert bpy.ops.wm.save_as_mainfile(filepath=filepath) == {"FINISHED"}
     relocated = directory / "relocated"
     copytree(project, relocated)
     assert bpy.ops.wm.open_mainfile(filepath=str(relocated / "timeline.blend")) == {"FINISHED"}
     bpy.context.scene.frame_set(34)
     flap = bpy.data.objects[flap_name]
-    assert Path(bpy.path.abspath(timeline.cache_modifier(flap).filepath)).is_relative_to(relocated)
+    assert Path(bpy.path.abspath(timeline.cache_modifier(flap).filepath)).resolve().is_relative_to(relocated.resolve())
     assert np.allclose(evaluated_coordinates(flap), positions[-1])
     print(f"Blender rigid body fell to {collider_height:.2f} mm. SOFA flap baked to a "
           f"center height of {positions[-1, center, 2]:.2f} mm across {len(times)} frames.")
