@@ -36,3 +36,9 @@ Each milestone has an 8/10 gate. Core workflows, stability and diagnostics, usab
 - Stability and diagnostics 2.25/2.5. The release checks cover worker cancellation, exact restoration on Stop, and portable playback. Dense free motion is still the main performance limitation.
 - Usability 2/2.5. The release includes a verified runtime setup script and a short quick start. Python and optional meshing or refinement dependencies are installed separately.
 - Verification 2.25/2.5. Blender installed and ran the exact release ZIP in a clean Windows profile. All 10 local Blender 5.3 tests passed, and the packaged smoke test and regression suite ran on Windows and Linux with Blender 4.5 LTS. macOS remains unverified. [Release validation](https://github.com/DenisCliofas/sofa-for-blender/actions/runs/48941422989)
+
+## 1.0 RC 2 follow-up
+
+- The same release ZIP passed clean installation and reopened a recorded RC 1 project on Windows and Linux with Blender 4.5 LTS. The upgraded project retained its existing physics settings and portable cut cache. [RC 2 validation](https://github.com/DenisCliofas/sofa-for-blender/actions/runs/49734851220)
+- All ten local Blender 5.3 regressions passed on Windows. The installable ZIP also passed the optional MeshRefinement test. The anatomical liver refined cut retained smooth shading, cut materials, and rest-space texture coordinates after reopening the recording.
+- On the 12,309-tet liver, contact-phase updates took about 55–92 ms in two scripted runs. Temporary sphere overlap reached 2.5–3.3 mm. Both runs recovered to zero inverted tetrahedra after withdrawal. Dense contact speed and deep penetration remain open. [Published prerelease](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.2)
