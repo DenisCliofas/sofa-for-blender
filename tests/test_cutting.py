@@ -41,15 +41,15 @@ def draw_viewport_cut(current):
 
     def pick(_context, pixel):
         body = 0 if 20 <= pixel[1] <= 80 else None
-        return body, project(None, None, pixel, Vector((0, 0, 4))), ray
+        return body, project(None, None, pixel, Vector((0, 0, 4))), ray, -ray
 
     tool = SimpleNamespace(
-        simulation=current, drag_depth=None, cut_body=None, stroke=[], stroke_pixels=[],
+        simulation=current, owns_left_click=False, drag_depth=None, cut_body=None, stroke=[], stroke_pixels=[],
         settings=SimpleNamespace(tissue_mode="CUT", tissue_radius_mm=6, tissue_cut_method="REMOVE"),
         view=SimpleNamespace(view_location=Vector((0, 0, 0))),
         region=SimpleNamespace(x=0, y=0, width=100, height=100),
         area=SimpleNamespace(tag_redraw=lambda: None), pick=pick,
-        set_preview=lambda *_args: None, over_viewport_controls=lambda _event: False,
+        set_preview=lambda *_args: None,
     )
     operator = tissue_tool.SOFABLEND_OT_tissue_tool
     for name in ("advance_cut", "sample_cut", "cut_plane_point", "extend_cut"):
@@ -59,6 +59,7 @@ def draw_viewport_cut(current):
         return operator.modal(tool, None, SimpleNamespace(type=kind, value=value, mouse_x=50, mouse_y=y))
 
     with (patch.object(tissue_tool, "running_tool", tool),
+          patch.object(tissue_tool, "over_viewport_controls", return_value=False),
           patch.object(tissue_tool.view3d_utils, "region_2d_to_location_3d", project),
           patch.object(tissue_tool.view3d_utils, "region_2d_to_vector_3d", return_value=ray)):
         assert event("LEFTMOUSE", "PRESS", 0) == {"RUNNING_MODAL"}

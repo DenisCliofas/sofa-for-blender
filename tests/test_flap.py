@@ -32,6 +32,9 @@ class RecordingLayout:
         self.calls.append(("panel", (name,)))
         return self, self
 
+    def label(self, *, text, **kwargs):
+        self.calls.append(("label", (text,)))
+
     def __getattr__(self, name):
         def record(*args, **kwargs):
             self.calls.append((name, args))
@@ -40,27 +43,60 @@ class RecordingLayout:
 
 
 def check_tabs(context):
+    settings = context.scene.sofablend
     physics_fields = {
-        "dt", "substeps", "gravity", "alarm_distance_mm", "contact_distance_mm", "friction",
-        "contact_iterations", "contact_tolerance_exponent",
+        "dt", "substeps", "gravity", "alarm_distance_mm", "contact_distance_mm", "friction", "preview_friction",
+        "contact_iterations", "contact_tolerance_exponent", "solver_mode", "contact_stiffness",
     }
-    for tab in ("SIM", "PHYSICS", "TOOLS", "DEBUG"):
-        context.scene.sofablend.tab = tab
-        panel = type("Panel", (), {"layout": RecordingLayout()})()
-        ui.SOFABLEND_PT_main.draw(panel, context)
-        operators = [args[0] for method, args in panel.layout.calls if method == "operator"]
-        assert operators[:3] == ["sofablend.play", "sofablend.pause", "sofablend.stop"]
-        assert "sofablend.check_runtime" not in operators
-        fields = {args[1] for method, args in panel.layout.calls if method == "prop"}
-        assert fields.intersection(physics_fields) == (physics_fields if tab == "PHYSICS" else set())
-        settings = context.scene.sofablend
-        active_soft = settings.active_body < len(settings.bodies) and settings.bodies[settings.active_body].kind == "SOFT"
-        assert operators.count("sofablend.tetrahedralize") == int(tab == "SIM" and active_soft)
+    if settings.solver_mode == "PENALTY":
+        hidden = {"friction", "preview_friction", "contact_iterations", "contact_tolerance_exponent"}
+    else:
+        hidden = {"contact_stiffness", "friction" if settings.solver_mode == "ITERATIVE" else "preview_friction"}
+    for show_debug in (True, False):
+        settings.show_debug = show_debug
+        for tab in ("SIM", "PHYSICS", "TOOLS", "TIMELINE"):
+            settings.tab = tab
+            panel = type("Panel", (), {"layout": RecordingLayout()})()
+            ui.SOFABLEND_PT_main.draw(panel, context)
+            operators = [args[0] for method, args in panel.layout.calls if method == "operator"]
+            assert operators[:3] == ["sofablend.play", "sofablend.pause", "sofablend.stop"]
+            assert "sofablend.check_runtime" not in operators
+            assert ("sofablend.tissue_tool" in operators) == (tab == "TOOLS")
+            assert (("label", ("Debug",)) in panel.layout.calls) == show_debug
+            if session.active is not None:
+                assert any(method == "label" and args[0].startswith("Update ")
+                           for method, args in panel.layout.calls) == show_debug
+            fields = {args[1] for method, args in panel.layout.calls if method == "prop"}
+            assert "show_debug" in fields
+            assert fields.intersection(physics_fields) == (physics_fields - hidden if tab == "PHYSICS" else set())
+            active_soft = (settings.active_body < len(settings.bodies)
+                           and settings.bodies[settings.active_body].kind == "SOFT")
+            assert operators.count("sofablend.tetrahedralize") == int(tab == "SIM" and active_soft)
 
 
 def test():
     context = bpy.context
     scene = context.scene
+    settings = scene.sofablend
+    assert settings.solver_mode == "PENALTY"
+    assert settings.contact_stiffness == 10
+    settings.penalty_stiffness = 1024
+    assert settings.contact_stiffness == 32
+    settings.contact_stiffness = 17
+    assert settings.penalty_stiffness == 289
+    settings.property_unset("penalty_stiffness")
+    assert np.isclose(settings.dt, 0.03) and settings.substeps == 1
+    assert np.isclose(settings.alarm_distance_mm, 0.8)
+    assert np.isclose(settings.contact_distance_mm, 0.5)
+    settings.alarm_distance_mm = 0.3
+    props.migrate_settings()
+    assert np.isclose(settings.contact_distance_mm, 0.1)
+    del settings["alarm_distance_mm"]
+    del settings["contact_distance_mm"]
+    settings.solver_mode = "DIRECT"
+    assert np.isclose(settings.alarm_distance_mm, 0.5)
+    assert np.isclose(settings.contact_distance_mm, 0.1)
+    settings.property_unset("solver_mode")
     scene.unit_settings.system = "METRIC"
     scene.unit_settings.scale_length = 0.001
     preferences = SimpleNamespace(
@@ -68,6 +104,7 @@ def test():
     )
     props.SofaPreferences.draw(preferences, context)
     assert ("operator", ("sofablend.check_runtime",)) in preferences.layout.calls
+    assert bpy.ops.sofablend.check_runtime() == {"FINISHED"}
     check_tabs(context)
     assert bpy.ops.sofablend.demo() == {"FINISHED"}
     sphere = context.view_layer.objects.active
@@ -95,6 +132,50 @@ def test():
     assert np.allclose(sofa_to_object(object_to_sofa(rest, matrix, 0.001), matrix, 0.001), rest)
     check_tabs(context)
 
+    settings.solver_mode = "ITERATIVE"
+    session.play(context, use_timer=False)
+    preview = session.active
+    assert preview.solver_mode == "ITERATIVE"
+    try:
+        for height in np.linspace(13, 6, 16):
+            sphere.location.z = height
+            assert session.tick() is not None, session.status
+        center = np.flatnonzero(np.all(np.isclose(rest, [0, 0, 4]), axis=1))[0]
+        assert np.isfinite(positions(flap)).all() and positions(flap)[center, 2] < 3
+        assert 0 < preview.contact_iterations <= settings.contact_iterations
+        sphere.location.z = 13
+        for _ in range(10):
+            assert session.tick() is not None, session.status
+        sphere.location.z = 4.5
+        for _ in range(8):
+            assert session.tick() is not None, session.status
+        assert positions(flap)[center, 2] < 1.5, positions(flap)[center, 2]
+        assert preview.contact_iterations > 0
+        assert "[ERROR]" not in preview.backend.log.read_text(encoding="utf-8", errors="replace")
+    finally:
+        session.stop()
+    assert np.array_equal(positions(flap), rest)
+
+    settings.solver_mode = "PENALTY"
+    check_tabs(context)
+    assert bpy.ops.sofablend.check_runtime() == {"FINISHED"}
+    session.play(context, use_timer=False)
+    try:
+        for height in np.linspace(13, 6, 16):
+            sphere.location.z = height
+            assert session.tick() is not None, session.status
+        pressed = positions(flap)[center, 2]
+        sphere.location.z = 13
+        for _ in range(24):
+            assert session.tick() is not None, session.status
+        released = positions(flap)[center, 2]
+        assert released - pressed > 0.5, (pressed, released)
+    finally:
+        session.stop()
+    settings.solver_mode = "DIRECT"
+    settings.dt, settings.substeps = 0.006, 2
+    assert bpy.ops.sofablend.check_runtime() == {"FINISHED"}
+    check_tabs(context)
     assert bpy.ops.sofablend.play() == {"FINISHED"}
     assert bpy.app.timers.is_registered(session.live_tick)
     assert bpy.ops.sofablend.pause() == {"FINISHED"}

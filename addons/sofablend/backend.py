@@ -95,8 +95,8 @@ class Backend:
         except (OSError, EOFError, RuntimeError) as error:
             raise self._failure(error) from error
 
-    def check_runtime(self):
-        return self._request({"op": "check"})
+    def check_runtime(self, solver_mode="DIRECT"):
+        return self._request({"op": "check", "solver_mode": solver_mode})
 
     def build(self, spec):
         self.vertex_count = sum(len(body["vertices"]) + len(body["render_vertices"]) for body in spec["bodies"])

@@ -117,9 +117,11 @@ def refined_cut(request):
     lower = np.unique(components[points[:, axis] < first[axis] - epsilon])
     upper = np.unique(components[points[:, axis] > first[axis] + epsilon])
     separated = not np.intersect1d(lower, upper).size and bool(len(lower) and len(upper))
+    rest_vertices = points.tolist()
     if separated:
         gap = span[axis] * request["gap"] * 0.5
         points[np.isin(components, lower), axis] -= gap
         points[np.isin(components, upper), axis] += gap
-    return {"vertices": points.tolist(), "tets": refined.tolist(), "cut_faces": cut_faces.tolist(),
+    return {"vertices": points.tolist(), "rest_vertices": rest_vertices, "tets": refined.tolist(),
+            "cut_faces": cut_faces.tolist(),
             "separated": separated}

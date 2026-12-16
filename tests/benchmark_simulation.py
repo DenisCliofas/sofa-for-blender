@@ -42,6 +42,9 @@ def report(phase, samples):
 
 def benchmark(context, options):
     context.scene.unit_settings.scale_length = 0.001
+    settings = context.scene.sofablend
+    settings.solver_mode = "DIRECT"
+    settings.dt, settings.substeps = 0.006, 2
     dimensions = (17, 17, 9) if options.dense else (9, 9, 3)
     flap, sphere = create_demo(context.scene, dimensions)
     session.play(context, use_timer=False)

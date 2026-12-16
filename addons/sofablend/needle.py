@@ -222,7 +222,7 @@ class NeedleInteraction:
             self.handler = None
 
     def draw(self):
-        if bpy.context.scene != self.scene or self.scene.sofablend.tab != "DEBUG" or not self.positions:
+        if bpy.context.scene != self.scene or not self.scene.sofablend.show_debug or not self.positions:
             return
         shader = gpu.shader.from_builtin("UNIFORM_COLOR")
         points = [point for group in self.punctures.values() for point in group]

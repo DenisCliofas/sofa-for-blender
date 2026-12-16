@@ -45,10 +45,9 @@ def serve(stream):
         if request["op"] == "check":
             import Sofa.Helper
             import SofaRuntime
-            from server.scene_build import PLUGINS
+            from server.scene_build import required_plugins
 
-            for name in PLUGINS:
-                plugin = f"Sofa.Component.{name}"
+            for plugin in required_plugins(request.get("solver_mode", "DIRECT") != "DIRECT"):
                 if not SofaRuntime.importPlugin(plugin):
                     raise RuntimeError(f"Could not load {plugin}. Check the SOFA build and its system dependencies.")
             send_message(stream, {"sofa_version": Sofa.Helper.GetVersion()})

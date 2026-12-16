@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from math import sqrt
+
 import bpy
+from bpy.app.handlers import persistent
 from bpy.props import (
     BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty,
     PointerProperty, StringProperty,
@@ -13,9 +16,43 @@ TAB_ITEMS = [
     ("SIM", "Sim", "Bodies, tet meshes, and fixations", 0),
     ("PHYSICS", "Physics", "Scene time step, gravity, and contact solver settings", 3),
     ("TOOLS", "Tools", "Tissue interaction and quick tools", 1),
-    ("DEBUG", "Debug", "Simulation status and timing", 2),
     ("TIMELINE", "Timeline", "Record live cuts or bake deformation to Blender's timeline", 4),
 ]
+
+SETTINGS_VERSION = 2
+
+
+@persistent
+def migrate_settings(_=None):
+    for scene in bpy.data.scenes:
+        settings = scene.sofablend
+        if (settings.get("settings_version", 1) < SETTINGS_VERSION and settings.bodies
+                and not settings.is_property_set("solver_mode")):
+            settings.solver_mode = "DIRECT"
+            if not settings.is_property_set("dt"):
+                settings.dt = 0.006
+            if not settings.is_property_set("substeps"):
+                settings.substeps = 2
+        settings["settings_version"] = SETTINGS_VERSION
+        if settings.get("tab") == 2:
+            settings.show_debug = True
+            settings.property_unset("tab")
+        if ("alarm_distance_mm" in settings and "contact_distance_mm" not in settings
+                and settings.alarm_distance_mm < settings.contact_distance_mm):
+            # Keep older files that saved a small alarm distance valid with the new defaults.
+            settings.contact_distance_mm = min(0.1, settings.alarm_distance_mm)
+
+
+@persistent
+def save_settings_version(_):
+    for scene in bpy.data.scenes:
+        scene.sofablend["settings_version"] = SETTINGS_VERSION
+
+
+def update_debug(_settings, _context):
+    from . import session
+
+    session.redraw()
 
 
 def simulation_mesh(body, obj):
@@ -62,13 +99,21 @@ class SofaBody(bpy.types.PropertyGroup):
     young_modulus: FloatProperty(name="Young's Modulus (Pa)", default=5000.0, min=1.0)
     poisson_ratio: FloatProperty(name="Poisson Ratio", default=0.35, min=0.0, max=0.49)
     density: FloatProperty(name="Density (kg/m³)", default=1000.0, min=1.0)
-    rayleigh_mass: FloatProperty(name="Mass Damping", default=0.1, min=0.0, precision=4)
-    rayleigh_stiffness: FloatProperty(name="Stiffness Damping", default=0.005, min=0.0, precision=4)
+    rayleigh_mass: FloatProperty(name="Rayleigh Mass", default=0.1, min=0.0, precision=4,
+                                 description="EulerImplicitSolver rayleighMass, the mass-proportional damping coefficient")
+    rayleigh_stiffness: FloatProperty(
+        name="Rayleigh Stiffness", default=0.045, min=0.0, precision=4,
+        description="EulerImplicitSolver rayleighStiffness. Damps elastic oscillations and slows recovery",
+    )
     collision_enabled: BoolProperty(name="Enable Collisions", default=True)
     self_collision: BoolProperty(name="Self Collision", default=False)
     graspable: BoolProperty(name="Graspable", default=True)
     cuttable: BoolProperty(name="Cuttable", default=False,
                            description="Allow cutting and melting during Play")
+    cut_material: PointerProperty(
+        name="Cut Surface Material", type=bpy.types.Material,
+        description="Material for newly exposed tissue. Leave empty for the default cut interior",
+    )
     puncturable: BoolProperty(name="Puncturable", default=False,
                               description="Allow a needle tip to create puncture points on this body")
     puncture_angle: FloatProperty(
@@ -79,13 +124,20 @@ class SofaBody(bpy.types.PropertyGroup):
         name="Needle Grip (N/m)", default=6, min=0.1, soft_max=60,
         description="How strongly puncture points follow sideways needle movement",
     )
-    contact_offset_mm: FloatProperty(name="Contact Offset (mm)", min=0, default=0, precision=3)
+    contact_offset_mm: FloatProperty(
+        name="Contact Offset (mm)", min=0, default=0, precision=3,
+        description="CollisionModel contactDistance for this body, added to the scene contact distance",
+    )
 
 
 class SofaSettings(bpy.types.PropertyGroup):
     bodies: CollectionProperty(type=SofaBody)
     active_body: IntProperty(default=0, min=0)
     tab: EnumProperty(items=TAB_ITEMS, default="SIM")
+    show_debug: BoolProperty(
+        name="Debug", description="Show simulation diagnostics and needle punctures across all SOFA tabs",
+        update=update_debug,
+    )
     timeline_cache_directory: StringProperty(
         name="Cache Directory", subtype="DIR_PATH",
         description="Folder for native Blender mesh caches. Leave empty to use sofablend-cache beside the saved Blender file",
@@ -107,12 +159,27 @@ class SofaSettings(bpy.types.PropertyGroup):
     tissue_radius_mm: FloatProperty(name="Radius (mm)", default=3, min=0.1, soft_max=25, precision=2)
     grasp_stiffness: FloatProperty(name="Grip Stiffness (N/m)", default=12, min=0.1, soft_max=100)
     dt: FloatProperty(
-        name="Time Step (s)", default=0.006, min=0.0001, max=0.05, precision=4,
+        name="Time Step (s)", default=0.03, min=0.0001, max=0.05, precision=4,
         description="Simulated time per physics step. Smaller steps resolve fast contacts more finely",
     )
     substeps: IntProperty(
-        name="Steps per Update", default=2, min=1, max=64,
+        name="Steps per Update", default=1, min=1, max=64,
         description="Physics steps between viewport updates. Smaller batches give Blender more frequent updates",
+    )
+    solver_mode: EnumProperty(name="Solver", items=[
+        ("DIRECT", "Sparse LDL + Friction Contact", "SparseLDLSolver with FrictionContactConstraint and support for attachments", 0),
+        ("ITERATIVE", "CG + Friction Contact", "CGLinearSolver with FrictionContactConstraint and UncoupledConstraintCorrection", 1),
+        ("PENALTY", "CG + Penalty Contact", "CGLinearSolver with PenalityContactForceField, as in SofaUnity Liver Cut", 2),
+    ], default="PENALTY")
+    penalty_stiffness: FloatProperty(
+        default=100.0, min=0.0, max=1e14, options={"HIDDEN"},
+    )
+    contact_stiffness: FloatProperty(
+        name="Contact Stiffness", default=10.0, min=0.0, max=1e7, soft_max=10000.0,
+        description="SOFA CollisionModel contactStiffness per model. SOFA combines the two values when building a penalty contact",
+        # Older .blend files store the product of two equal model coefficients.
+        get=lambda settings: sqrt(settings.penalty_stiffness),
+        set=lambda settings, value: setattr(settings, "penalty_stiffness", value * value),
     )
     contact_iterations: IntProperty(
         name="Max Iterations", default=200, min=1, max=2000,
@@ -126,15 +193,23 @@ class SofaSettings(bpy.types.PropertyGroup):
         name="Contact Friction", default=0.8, min=0, soft_max=1,
         description="Friction coefficient for all contacts in the scene",
     )
+    preview_friction: FloatProperty(
+        name="Contact Friction", default=0.3, min=0, soft_max=1,
+        description="FrictionContactConstraint mu for CG + Friction Contact",
+    )
     alarm_distance_mm: FloatProperty(
-        name="Alarm Distance (mm)", default=0.5, min=0, precision=3,
-        description="Distance at which SOFA starts checking for potential contacts",
+        name="Alarm Distance (mm)", default=0.8, min=0, precision=3,
+        description="MinProximityIntersection alarmDistance, the search distance for potential contacts",
+        get=lambda settings: settings.get("alarm_distance_mm", 0.5 if settings.solver_mode == "DIRECT" else 0.8),
+        set=lambda settings, value: settings.__setitem__("alarm_distance_mm", value),
     )
     contact_distance_mm: FloatProperty(
-        name="Contact Distance (mm)", default=0.1, min=0, precision=3,
-        description="Target separation between contacting collision surfaces before body offsets",
+        name="Contact Distance (mm)", default=0.5, min=0, precision=3,
+        description="MinProximityIntersection contactDistance, the target separation before collider offsets",
+        get=lambda settings: settings.get("contact_distance_mm", 0.1 if settings.solver_mode == "DIRECT" else 0.5),
+        set=lambda settings, value: settings.__setitem__("contact_distance_mm", value),
     )
-    gravity: FloatVectorProperty(name="Gravity (m/s²)", default=(0, 0, -9.81), size=3)
+    gravity: FloatVectorProperty(name="Gravity (m/s²)", default=(0, 0, -9.8), size=3)
 
 
 class SofaPreferences(bpy.types.AddonPreferences):

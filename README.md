@@ -2,7 +2,7 @@
 
 Run interactive SOFA soft-body simulations inside Blender.
 
-[Download 1.0 RC 1](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.1) · [Watch the liver showcase](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-liver.mp4) · [User guide](docs/user-guide.md)
+[Download 1.0 RC 2](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.2) · [Watch the liver showcase](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-liver.mp4) · [User guide](docs/user-guide.md)
 
 [![Animated liver demo showing probe contact and a refined cut. Open the full video.](docs/media/liver-preview.gif)](https://github.com/DenisCliofas/sofa-for-blender/releases/download/v0.6.0-rc.1/sofa-for-blender-liver.mp4)
 
@@ -14,7 +14,7 @@ Run interactive SOFA soft-body simulations inside Blender.
 
 ## Install on Windows
 
-1. Download `setup_runtime.py` and `sofablend-1.0.0-rc.1.zip` from the [release page](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.1).
+1. Download `setup_runtime.py` and `sofablend-1.0.0-rc.2.zip` from the [release page](https://github.com/DenisCliofas/sofa-for-blender/releases/tag/v1.0.0-rc.2).
 2. In PowerShell, run `py -3.12 .\setup_runtime.py` from the download folder. It installs and verifies SOFA 26.06 and its Python dependencies.
 3. In Blender, choose **Edit → Preferences → Get Extensions → Install from Disk** and select the add-on ZIP. Under **Add-ons → SOFA for Blender**, leave **SOFA Runtime** on **Automatic** and click **Check SOFA Runtime**.
 4. In the 3D Viewport, press **N** and choose **SOFA → Sim → Create Demo Flap → Play**. Press **G**, then **Z**, and move the selected sphere down to press the flap.

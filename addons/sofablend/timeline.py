@@ -10,6 +10,7 @@ import numpy as np
 
 from . import session
 from .frames import sofa_to_object
+from .rest_textures import release_texture_coordinates
 from .scene_build import world_matrix
 
 
@@ -244,6 +245,8 @@ class SOFABLEND_OT_remove_timeline_cache(bpy.types.Operator):
             modifier = cache_modifier(obj)
             if modifier is not None and obj.is_editable:
                 obj.modifiers.remove(modifier)
+                if obj.type == "MESH":
+                    release_texture_coordinates(obj.data)
         return {"FINISHED"}
 
 

@@ -3,11 +3,12 @@ import bpy
 import numpy as np
 
 from .backend import Backend
+from .cut_appearance import CutAppearance
 from .fixations import active_soft_body
 from .frames import object_to_sofa
 from .props import backend_paths
 from .runtime import meshrefinement_path
-from .scene_build import body_mesh, mesh_coordinates, tetrahedra, world_matrix
+from .scene_build import body_mesh, mesh_coordinates, mesh_triangles, tetrahedra, world_matrix
 from .tetrahedralize import create_tet_mesh
 
 
@@ -40,7 +41,8 @@ class SOFABLEND_OT_refined_cut(bpy.types.Operator):
 
     def execute(self, context):
         try:
-            source = body_mesh(active_soft_body(context))
+            body = active_soft_body(context)
+            source = body_mesh(body)
             context.view_layer.update()
             scale = context.scene.unit_settings.scale_length
             vertices = object_to_sofa(mesh_coordinates(source.data), world_matrix(source), scale)
@@ -61,16 +63,11 @@ class SOFABLEND_OT_refined_cut(bpy.types.Operator):
             return {"CANCELLED"}
 
         preview.location.x += float(np.ptp(vertices[:, 0])) * 1.25 / scale
-        cut_faces = result["cut_faces"]
-        if any(cut_faces):
-            material = bpy.data.materials.get("SOFA Refined Cut Face")
-            if material is None:
-                material = bpy.data.materials.new("SOFA Refined Cut Face")
-                material.diffuse_color = (0.76, 0.22, 0.18, 1)
-            preview.data.materials.append(None)
-            preview.data.materials.append(material)
-            preview.data.polygons.foreach_set("material_index", np.asarray(cut_faces, dtype=np.int32))
-            preview.data.update()
+        appearance = body.render_mesh or source
+        CutAppearance(appearance, appearance.data, world_matrix(appearance), scale).apply(
+            preview.data, np.asarray(result["rest_vertices"]), mesh_triangles(preview.data),
+            np.asarray(result["cut_faces"], dtype=bool), body.cut_material,
+        )
         for obj in context.selected_objects:
             obj.select_set(False)
         context.view_layer.objects.active = preview

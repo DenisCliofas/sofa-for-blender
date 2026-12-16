@@ -52,6 +52,7 @@ class SOFABLEND_OT_tissue_tool(bpy.types.Operator):
         self.area = context.area
         self.region = next(region for region in self.area.regions if region.type == "WINDOW")
         self.view = context.space_data.region_3d
+        self.owns_left_click = False
         self.drag_depth = None
         self.cut_body = None
         self.stroke = []
@@ -93,30 +94,38 @@ class SOFABLEND_OT_tissue_tool(bpy.types.Operator):
             self.drag_depth = None
             return {"RUNNING_MODAL"}
         mouse = (event.mouse_x - self.region.x, event.mouse_y - self.region.y)
-        in_viewport = 0 <= mouse[0] < self.region.width and 0 <= mouse[1] < self.region.height
-        if (event.type == "LEFTMOUSE" and event.value == "RELEASE"
-                and (self.drag_depth is not None or self.stroke_pixels)):
-            if self.stroke_pixels and in_viewport and not self.simulation.paused:
-                self.advance_cut(context, mouse)
-            if self.cut_body is not None and not self.simulation.paused:
-                try:
-                    interaction.queue_cut(self.cut_body, self.stroke,
-                                          refined=self.settings.tissue_cut_method == "REFINED")
-                except ValueError as error:
-                    self.report({"WARNING"}, str(error))
-            else:
-                interaction.release_grab()
-                interaction.probe = None
-            self.cut_body = None
-            self.stroke.clear()
-            self.stroke_pixels.clear()
-            self.drag_depth = None
-            self.area.tag_redraw()
+        in_viewport = (0 <= mouse[0] < self.region.width and 0 <= mouse[1] < self.region.height
+                       and not over_viewport_controls(self.area, event))
+        left_mouse = event.type == "LEFTMOUSE"
+        if left_mouse and event.value == "RELEASE" and self.owns_left_click:
+            self.owns_left_click = False
+            if self.drag_depth is not None or self.stroke_pixels:
+                if self.stroke_pixels and in_viewport and not self.simulation.paused:
+                    self.advance_cut(context, mouse)
+                if self.cut_body is not None and not self.simulation.paused:
+                    try:
+                        interaction.queue_cut(self.cut_body, self.stroke,
+                                              refined=self.settings.tissue_cut_method == "REFINED")
+                    except ValueError as error:
+                        self.report({"WARNING"}, str(error))
+                else:
+                    interaction.release_grab()
+                    interaction.probe = None
+                self.cut_body = None
+                self.stroke.clear()
+                self.stroke_pixels.clear()
+                self.drag_depth = None
+                self.area.tag_redraw()
             return {"RUNNING_MODAL"}
 
         if not in_viewport:
             self.preview = None
             return {"PASS_THROUGH"}
+        if left_mouse:
+            if event.value != "PRESS":
+                return {"RUNNING_MODAL"}
+            self.owns_left_click = True
+        unhandled = {"RUNNING_MODAL"} if left_mouse else {"PASS_THROUGH"}
         if (event.type in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}
                 and self.drag_depth is None and not self.stroke_pixels):
             if event.ctrl:
@@ -134,7 +143,7 @@ class SOFABLEND_OT_tissue_tool(bpy.types.Operator):
                 self.area.tag_redraw()
                 return {"RUNNING_MODAL"}
         if self.simulation.paused:
-            return {"PASS_THROUGH"}
+            return unhandled
         if self.stroke_pixels:
             if event.type == "MOUSEMOVE":
                 self.advance_cut(context, mouse)
@@ -144,44 +153,42 @@ class SOFABLEND_OT_tissue_tool(bpy.types.Operator):
             self.move(point)
             self.set_preview(mouse, point)
             return {"RUNNING_MODAL"}
-        if event.type not in {"MOUSEMOVE", "LEFTMOUSE"} or self.drag_depth is not None:
-            return {"PASS_THROUGH"}
+        if (event.type != "MOUSEMOVE" and not left_mouse) or self.drag_depth is not None:
+            return unhandled
 
-        body, point, ray = self.pick(context, mouse)
+        body, point, ray, normal = self.pick(context, mouse)
         self.preview = None
         if self.settings.tissue_mode == "CUT":
-            if event.type == "LEFTMOUSE" and event.value == "PRESS" and not self.over_viewport_controls(event):
+            if left_mouse:
                 self.radius = self.settings.tissue_radius_mm * 0.001
                 self.set_preview(mouse, self.sample_cut(mouse, body, point, ray))
                 return {"RUNNING_MODAL"}
             self.set_preview(mouse, point if body in interaction.cuttable else self.view.view_location)
-            return {"PASS_THROUGH"}
+            return unhandled
         if body is None:
-            return {"PASS_THROUGH"}
+            return unhandled
         self.set_preview(mouse, point)
-        if event.type != "LEFTMOUSE" or event.value != "PRESS":
-            return {"PASS_THROUGH"}
+        if not left_mouse:
+            return unhandled
         self.radius = self.settings.tissue_radius_mm * 0.001
-        self.direction = ray
         if self.settings.tissue_mode == "GRAB":
             if not interaction.grab(body, tuple(point * self.simulation.scale), self.radius):
-                return {"PASS_THROUGH"}
+                return unhandled
         elif body in interaction.colliding:
+            # Approach along the surface normal so a grazing view cannot bury the probe.
+            self.probe_normal = normal if normal.dot(ray) <= 0 else -normal
             self.move(point)
         else:
-            return {"PASS_THROUGH"}
+            return unhandled
         self.drag_depth = point.copy()
         return {"RUNNING_MODAL"}
 
     def pick(self, context, mouse):
         origin = view3d_utils.region_2d_to_origin_3d(self.region, self.view, mouse)
         ray = view3d_utils.region_2d_to_vector_3d(self.region, self.view, mouse)
-        hit, point, _, _, obj, _ = context.scene.ray_cast(context.evaluated_depsgraph_get(), origin, ray)
+        hit, point, normal, _, obj, _ = context.scene.ray_cast(context.evaluated_depsgraph_get(), origin, ray)
         body = self.simulation.interaction.pick_objects.get(obj.original) if hit else None
-        return body, point, ray
-
-    def over_viewport_controls(self, event):
-        return over_viewport_controls(self.area, event)
+        return body, point, ray, normal
 
     def advance_cut(self, context, mouse):
         start = Vector(self.stroke_pixels[-1])
@@ -193,7 +200,8 @@ class SOFABLEND_OT_tissue_tool(bpy.types.Operator):
             samples = math.ceil(distance / 6)
             for index in range(1, samples + 1):
                 pixel = tuple(start.lerp(end, index / samples))
-                point = self.sample_cut(pixel, *self.pick(context, pixel))
+                body, point, ray, _ = self.pick(context, pixel)
+                point = self.sample_cut(pixel, body, point, ray)
         self.set_preview(mouse, point)
 
     def sample_cut(self, mouse, body, point, ray):
@@ -224,8 +232,8 @@ class SOFABLEND_OT_tissue_tool(bpy.types.Operator):
             interaction.move_grab(tuple(center))
         else:
             interaction.probe = {
-                "center": tuple(center - self.direction * (0.55 * self.radius)),
-                "start": tuple(center - self.direction * (1.1 * self.radius)),
+                "center": tuple(center + self.probe_normal * (0.65 * self.radius)),
+                "start": tuple(center + self.probe_normal * (1.1 * self.radius)),
                 "radius": self.radius,
             }
 

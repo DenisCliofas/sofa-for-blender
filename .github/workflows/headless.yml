@@ -3,7 +3,26 @@ name: Blender and SOFA headless
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the extension and record its checksum
+        run: |
+          set -eu
+          mkdir package
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("addons/sofablend/blender_manifest.toml", "rb"))["version"])')
+          git archive --format=zip --output="package/sofablend-$VERSION.zip" HEAD:addons/sofablend
+          cp addons/sofablend/setup_runtime.py package/
+          cd package
+          sha256sum "sofablend-$VERSION.zip" setup_runtime.py > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: package/
+          if-no-files-found: error
   flap:
+    needs: package
     strategy:
       fail-fast: false
       matrix:
@@ -21,6 +40,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: .local/package
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -92,17 +115,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $binary = if ($IsWindows) { 'blender.exe' } else { 'blender' }
           $blender = Get-ChildItem .local/blender -Recurse -File -Filter $binary | Select-Object -First 1
-          $packageDir = New-Item -ItemType Directory -Force .local/package
+          $package = Get-ChildItem .local/package -File -Filter '*.zip' | Select-Object -First 1
+          $sum = (Get-Content .local/package/SHA256SUMS.txt | Select-Object -First 1).Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $package.FullName).Hash -ne $sum) { throw 'Release ZIP checksum mismatch.' }
           $env:BLENDER_USER_RESOURCES = Join-Path (Get-Location) '.local/blender-profile'
-          & $blender.FullName --background --command extension build --source-dir addons/sofablend --output-dir $packageDir.FullName
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $package = Get-ChildItem $packageDir.FullName -File -Filter '*.zip' | Select-Object -First 1
           & $blender.FullName --background --command extension validate $package.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $blender.FullName --background --command extension install-file -r user_default -e $package.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $blender.FullName --background --python-exit-code 1 --python tests/smoke_installed_runtime.py 2>&1 |
             Tee-Object -FilePath .local/headless-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $rc1 = Join-Path (Get-Location) '.local/sofablend-1.0.0-rc.1.zip'
+          Invoke-WebRequest -Uri 'https://github.com/DenisCliofas/sofa-for-blender/releases/download/v1.0.0-rc.1/sofablend-1.0.0-rc.1.zip' -OutFile $rc1 -MaximumRetryCount 2
+          if ((Get-FileHash -LiteralPath $rc1).Hash -ne 'f4a0c419c57c4b1dba609ee4ee22b60147874748e55bc5a5308c3afa46db05b3') {
+            throw 'RC 1 upgrade fixture checksum mismatch.'
+          }
+          $env:BLENDER_USER_RESOURCES = Join-Path (Get-Location) '.local/blender-upgrade-profile'
+          $project = Join-Path (Get-Location) '.local/upgrade/recording.blend'
+          & $blender.FullName --background --command extension install-file -r user_default -e $rc1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $blender.FullName --background --python-exit-code 1 --python tests/test_installed_upgrade.py -- create $project 2>&1 |
+            Tee-Object -FilePath .local/headless-test.log -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $blender.FullName --background --command extension install-file -r user_default -e $package.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $blender.FullName --background --python-exit-code 1 --python tests/test_installed_upgrade.py -- check $project 2>&1 |
+            Tee-Object -FilePath .local/headless-test.log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $runtimePython -m pip install 'pytetwild[all]==0.4.2' gmsh==4.15.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

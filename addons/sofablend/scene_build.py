@@ -84,6 +84,10 @@ def validate_writable_mesh(obj, *, allow_edit=False):
         raise ValueError(f"{obj.name} has no vertices")
 
 
+def uses_smooth_shading(mesh):
+    return mesh.has_custom_normals or any(face.use_smooth for face in mesh.polygons)
+
+
 def mesh_coordinates(mesh):
     coordinates = np.empty((len(mesh.vertices), 3), dtype=np.float32)
     mesh.vertices.foreach_get("co", coordinates.ravel())
@@ -280,9 +284,11 @@ def build_scene(scene, depsgraph=None):
     spec = {
         "dt": settings.dt,
         "gravity": list(settings.gravity),
+        "solver_mode": settings.solver_mode,
+        "contact_stiffness": settings.contact_stiffness,
         "contact_iterations": settings.contact_iterations,
         "contact_tolerance": 10.0 ** settings.contact_tolerance_exponent,
-        "friction": settings.friction,
+        "friction": settings.preview_friction if settings.solver_mode == "ITERATIVE" else settings.friction,
         "alarm_distance": settings.alarm_distance_mm * 0.001,
         "contact_distance": settings.contact_distance_mm * 0.001,
         "bodies": [],
@@ -336,4 +342,6 @@ def build_scene(scene, depsgraph=None):
     if not meshes:
         raise ValueError("Add a soft body in Sim before playing")
     spec["attachments"] = attachment_spec(attachment_sources)
+    if settings.solver_mode != "DIRECT" and spec["attachments"]:
+        raise ValueError("Choose Sparse LDL + Friction Contact in Physics → Solver to simulate body attachments")
     return spec, meshes, spheres, rigids

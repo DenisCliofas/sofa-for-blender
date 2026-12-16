@@ -8,10 +8,14 @@ from bpy.app.handlers import persistent
 import numpy as np
 
 from .backend import Backend
+from .cut_appearance import CutAppearance, OriginalBoundary, REST_POSITION, REST_NORMAL
 from .frames import object_to_sofa, sofa_to_object
 from .interaction import Interaction, TRANSFORM_CHANNELS
 from .needle import NeedleInteraction
 from .props import backend_paths
+from .rest_textures import (
+    anchor_materials, release_texture_coordinates, texture_space, write_attribute, write_texture_coordinates,
+)
 from .scene_build import (
     JAW_TAG, PLANE_TAG, SPHERE_TAG, build_scene, mesh_coordinates, mesh_triangles, plane_pose, rigid_pose,
     sphere_center, world_matrix,
@@ -31,13 +35,15 @@ def remember_failure(error, solver=None):
         dt = solver.interval / solver.count
         lines.extend((
             f"Mode: {scope}",
+            f"Solver: {solver.solver_mode}",
             f"SOFA Python: {solver.backend.python_version}",
             f"Completed: {solver.steps} steps ({solver.steps * dt:.4f} s simulated)",
             f"During: {solver.step_activity}",
             f"Time step: {dt:.6g} s × {solver.count}",
             f"Last completed update: {solver.update_ms:.2f} ms, SOFA {solver.solve_ms:.2f} ms",
-            f"Last completed constraint solve: {solver.contact_iterations}/{solver.contact_limit} iterations",
         ))
+        if solver.solver_mode != "PENALTY":
+            lines.append(f"Last completed constraint solve: {solver.contact_iterations}/{solver.contact_limit} iterations")
     last_failure = "\n".join(lines)
 
 
@@ -85,6 +91,11 @@ class Session:
         self.pending_step = None
         self.refining_cut = False
         self.cut_surfaces = {}
+        self.rest_boundaries = {i: (body["vertices"], body["boundary"])
+                                for i, body in enumerate(spec["bodies"]) if body["cuttable"]}
+        self.cut_appearance = {}
+        self.texture_spaces = {body.obj: texture_space(body.mesh) for body in self.bodies}
+        self.solver_mode = spec["solver_mode"]
         self.contact_limit = spec["contact_iterations"]
         self.backend = Backend(*backend_paths(context))
         from .timeline import cache_modifier
@@ -95,6 +106,7 @@ class Session:
             for modifier, _ in self.cache_visibility:
                 modifier.show_viewport = False
             self.backend.build(spec)
+            self.bind_rest_textures()
             if not self.timeline:
                 self.needles.start_overlay()
         except Exception:
@@ -102,7 +114,23 @@ class Session:
                 self.backend.stop()
             finally:
                 self.restore_cache_visibility()
+                self.release_rest_textures()
             raise
+
+    def bind_rest_textures(self):
+        materials = [self.scene.sofablend.bodies[index].cut_material for index in self.interaction.cuttable]
+        for body in self.bodies:
+            write_texture_coordinates(body.mesh, body.rest, self.texture_spaces[body.obj])
+            positions = object_to_sofa(body.rest, body.matrix, self.scale)
+            write_attribute(body.mesh, REST_POSITION, positions)
+            normals = np.empty(len(body.mesh.loops) * 3, dtype=np.float32)
+            body.mesh.corner_normals.foreach_get("vector", normals)
+            normals = normals.reshape(-1, 3) @ np.asarray(body.matrix.inverted().to_3x3())
+            lengths = np.linalg.norm(normals, axis=1, keepdims=True)
+            normals /= np.where(lengths > 0, lengths, 1)
+            write_attribute(body.mesh, REST_NORMAL, normals, domain="CORNER")
+            materials.extend(slot.material for slot in body.obj.material_slots)
+        anchor_materials(materials)
 
     def step(self, *, background=False, defer_refinement=False, depsgraph=None):
         pending = self.pending_step is not None
@@ -219,21 +247,34 @@ class Session:
         self.removed_tets += change["removed"]
         if change["refined"]:
             self.refined_tets = change["refined"]
+        ids = np.asarray(change["vertices"], dtype=int)
+        rest = np.empty((int(ids.max()) + 1 if len(ids) else 0, 3))
+        rest[ids] = np.asarray(change["rest"]).reshape(-1, 3)
+        rest = rest[vertices]
+        faces = faces.reshape(-1, 3)
+        original = self.rest_boundaries[index]
+        if isinstance(original, tuple):
+            original = self.rest_boundaries[index] = OriginalBoundary(*original)
+        cut_faces = original.cut_faces(rest, faces)
         for body in self.interaction.body_outputs[index]:
             previous = self.cut_surfaces.get(body.obj)
             if previous is None:
                 mesh = bpy.data.meshes.new(f"{body.mesh.name} Cut Preview")
-                for material in body.mesh.materials:
-                    mesh.materials.append(material)
+                self.cut_appearance[body.obj] = CutAppearance(
+                    body.obj, body.mesh, body.matrix, self.scale, rest_vertices=body.rest,
+                    projection_space=self.texture_spaces[body.obj],
+                )
             else:
                 mesh = previous[0]
                 mesh.clear_geometry()
             self.cut_surfaces[body.obj] = (mesh, index, vertices)
             coordinates = sofa_to_object(self.interaction.positions[index][vertices], body.matrix, self.scale)
-            faces_for_mesh = faces.reshape(-1, 3)
+            faces_for_mesh = faces
             if body.matrix.determinant() < 0:
                 faces_for_mesh = faces_for_mesh[:, ::-1]
             mesh.from_pydata(coordinates.tolist(), [], faces_for_mesh.tolist())
+            material = self.scene.sofablend.bodies[index].cut_material
+            self.cut_appearance[body.obj].apply(mesh, rest, faces_for_mesh, cut_faces, material)
             if previous is None:
                 body.obj.data = mesh
 
@@ -246,13 +287,27 @@ class Session:
                 self.backend.stop(cancel=self.pending_step is not None)
         finally:
             self.restore_cache_visibility()
-            if not self.timeline:
-                self.restore_live_objects()
+            try:
+                if not self.timeline:
+                    self.restore_live_objects()
+            finally:
+                self.release_rest_textures()
 
     def restore_cache_visibility(self):
         for modifier, visible in self.cache_visibility:
             try:
                 modifier.show_viewport = visible
+            except ReferenceError:
+                continue
+
+    def release_rest_textures(self):
+        from .timeline import cache_modifier
+
+        for body in self.bodies:
+            try:
+                modifier = cache_modifier(body.obj)
+                if modifier is None or modifier.type != "MESH_CACHE":
+                    release_texture_coordinates(body.mesh)
             except ReferenceError:
                 continue
 

@@ -78,6 +78,8 @@ def test():
     assert not list(crossings(above, below, triangle, face, np.array((1, 0, 0)), 0.5))
     context = bpy.context
     scene = context.scene
+    scene.sofablend.solver_mode = "DIRECT"
+    scene.sofablend.dt, scene.sofablend.substeps = 0.006, 2
     scene.unit_settings.scale_length = 0.001
     flap, sphere = create_demo(scene)
     bpy.data.objects.remove(sphere, do_unlink=True)

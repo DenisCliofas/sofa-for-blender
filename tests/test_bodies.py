@@ -358,6 +358,15 @@ def test_body_attachment():
         assert bpy.ops.sofablend.finish_pins() == {"FINISHED"}
 
     rest = mesh_coordinates(first.data)
+    settings.solver_mode = "ITERATIVE"
+    try:
+        session.play(context, use_timer=False)
+    except ValueError as error:
+        assert "Choose Sparse LDL" in str(error)
+    else:
+        session.stop()
+        raise AssertionError("CG + Friction Contact accepted a body attachment")
+    settings.solver_mode = "DIRECT"
     gaps = []
     for attached in (True, False):
         if not attached:
@@ -382,6 +391,8 @@ def test_body_attachment():
 
 if __name__ == "__main__":
     sofablend.register()
+    bpy.context.scene.sofablend.solver_mode = "DIRECT"
+    bpy.context.scene.sofablend.dt, bpy.context.scene.sofablend.substeps = 0.006, 2
     try:
         test_rigid_and_render()
         test_tetrahedralization()

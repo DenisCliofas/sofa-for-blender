@@ -33,13 +33,19 @@ On the demo flap, close the jaws over the centre and lift along Z. Open the jaws
 
 ## Cut and melt tissue
 
+On a deforming body, Blender keeps the existing material and UV maps while SOFA moves the vertices. On Play, the add-on also anchors standard Generated and local Object texture coordinates to the rest pose. It adds a **SOFA Rest** shader node group where needed, including on the assigned cut material. The group falls back to the original coordinates on meshes without SOFA rest data, so shared materials still work there. UV mapping, projections tied to another object, and explicit world-space coordinates continue to use their authored mappings.
+
+Set **Sim → Cutting → Cut Surface Material** to shade newly exposed tissue. An empty field uses the red **SOFA Cut Interior** material. Topology changes project the original material assignments and UVs onto the remaining exterior. The exposed faces get projected UVs and smooth normals, with a sharp shading edge where they meet the exterior. **Record Live** stores this appearance for timeline playback. Use UV map names made of ASCII letters, digits, and underscores, beginning with a letter or underscore, for USD playback.
+
+For a box-projected image, set **Image Texture → Projection** to **Box**. Play supplies rest coordinates automatically if the Vector input is unconnected or comes from Generated or local Object coordinates. To set the repeat size in physical units, feed the `sofa_rest_position` geometry attribute through a **Mapping** node. Its coordinates are in metres, so a Mapping scale of `1000` repeats the image every 1 mm. For a custom triplanar shader, use the XY, XZ, and YZ pairs from `sofa_rest_position` and blend using the absolute Z, Y, and X components of `sofa_rest_normal`, normalized so the weights add to one. The built-in Box projection can still change its blend as the surface bends. New live recordings carry the rest attributes through topology changes.
+
 Before **Play**, select a soft body in **SOFA → Sim** and enable **Cutting → Cuttable**. The demo flap has this enabled automatically.
 
 - **Tissue Tool → Cut** draws a red stroke. Start on the tissue or in empty viewport space, drag across a cuttable body, and release. The first cuttable surface the stroke crosses sets the target and the starting plane. Set **Cut Depth (mm)** along the view with **Shift+Wheel** or the Tools panel.
 - **Add Blade** creates a tool with its cutting edge along local X. Select it, enable **Active** in Tools, and sweep the edge through the tissue during **Play**.
 - **Add Melting Sphere** creates a tool with an editable **Radius (mm)**. Enable **Active** during **Play** to remove tetrahedra that intersect the sphere. Scale the sphere uniformly if you resize it in the viewport.
 
-The preview removes whole tetrahedra, so a finer tet mesh gives a finer cut. Once a body is cut, its temporary display mesh shows the remaining tetrahedral boundary, including newly exposed faces. **Stop** restores the authored meshes, their UVs and other attributes, and the tool transforms.
+The preview removes whole tetrahedra, so a finer tet mesh gives a finer cut. Once a body is cut, its temporary display mesh shows the remaining tetrahedral boundary, including newly exposed faces. Smooth-shaded surfaces keep smooth shading, with split normals at steep edges. **Stop** restores the authored meshes, their UVs and other attributes, and the tool transforms.
 
 ### Try a refined cut
 
@@ -55,7 +61,7 @@ Both refined-cut options use the [MeshRefinement plugin](https://github.com/Infi
 
 ## Try straight-needle puncture
 
-In **SOFA → Sim → Puncturing**, enable **Puncturable** on the target body. Place the 3D cursor above the tissue and choose **SOFA → Tools → Add Needle**. The tip is at the object origin and points along local −Z. Press **Play** and advance the needle tip first through the tissue. The **Debug** tab shows yellow entry points and blue exit points.
+In **SOFA → Sim → Puncturing**, enable **Puncturable** on the target body. Place the 3D cursor above the tissue and choose **SOFA → Tools → Add Needle**. The tip is at the object origin and points along local −Z. Press **Play** and advance the needle tip first through the tissue. Turn on **Debug** to show yellow entry points and blue exit points.
 
 The puncture points follow the deforming surface and use springs to follow sideways needle movement. Move the needle back out to release them. Adjust **Puncture Tolerance** and **Needle Grip** per body before Play.
 
@@ -82,6 +88,8 @@ Timeline baking supports fixed-topology meshes and one-way coupling from Blender
 3. Click **Finish Recording** in Timeline or **Finish** in the playback controls to return to the start of the take. Use Blender's timeline to scrub, play, or render it. Finish the take before saving the Blender file, and keep the generated `recording.usda` with it. **Cancel Recording** discards the take.
 
 The recording samples the SOFA meshes in simulation time, including geometry created by cuts. Blender plays it through a native Mesh Sequence Cache modifier while the original mesh stays editable. A completed take replaces the active SOFA cache on the recorded meshes. The cache contains geometry, including the new cut faces. Surface attributes such as UVs on those faces and editable tool commands are outside the recording.
+
+The recording also captures corner normals for smooth-shaded meshes so cut surfaces keep their shading on timeline playback.
 
 Enable **Record Tool Motion** before starting a take to save motion from colliders, blades, melting spheres, graspers, and needles as editable Blender Actions. The recorder samples location, rotation, and scale as each physics update starts. Tools with an existing Blender Action, NLA tracks, or drivers keep their animation. Rerecording a SOFA Action archives the previous take in Blender's Action list. The mouse-driven Tissue Tool produces mesh deformation in the recording.
 
@@ -150,14 +158,19 @@ Keep simulation objects in Object Mode while the preview is active. Saving, swit
 
 ## Preview performance
 
-**Debug** (the terminal icon beside **Timeline**) shows the update time alongside its simulated time budget. It breaks out tool preparation, SOFA compute, transfer and waiting, Blender mesh writes, and cache recording when active. It also shows the highest constraint iteration count across that update's physics steps. The time budget equals **Time Step × Steps per Update**. During live Play, Blender can process viewport input while SOFA solves. The transfer and waiting measurement includes the time until Blender collects the worker reply. Pause lets the current physics update finish, and finishing a recording saves through the last completed sample.
+Toggle **Debug** with the terminal icon beside **Timeline**. The section stays visible while you switch tabs, so you can monitor live timings while using the Tissue Tool. It shows the update time alongside its simulated time budget and breaks out tool preparation, SOFA compute, transfer and waiting, Blender mesh writes, and cache recording when active. Both friction-contact modes also show the highest constraint iteration count. The time budget equals **Time Step × Steps per Update**. During live Play, Blender can process viewport input while SOFA solves. The transfer and waiting measurement includes the time until Blender collects the worker reply. Pause lets the current physics update finish, and finishing a recording saves through the last completed sample.
+
+Soft bodies that start with at least 10,000 tetrahedra use SOFA's fast corotational FEM when the runtime provides it. If SOFA includes METIS, these bodies also use it to reorder the sparse solver matrix. The chosen methods stay in use after cuts.
 
 After a simulation failure, use **Debug → Copy Last Error** to capture the error, the last completed step count, and tool activity during the failed update. If SOFA returned invalid coordinates, the report identifies the affected mesh and the first invalid vertex index. Include the report and the steps that led to the error when filing an issue.
 
-- In **Physics → Time & Gravity**, the defaults are a **Time Step** of `0.006` s and **Steps per Update** of `2`. The 12 ms simulation interval and short batch balance simulated progress with viewport responsiveness. Use a smaller time step if your scene needs finer contact sampling. A scene with explicitly saved settings keeps those values.
-- In **Physics → Contact Solver**, **Max Iterations** caps the contact work per physics step. Lowering the cap helps when the solver would otherwise exceed it. **Tolerance (10^n)** controls how early the solver can stop. For example, `-6` is looser than the default `-8`. Looser tolerance or a lower cap can reduce contact accuracy. Stop and start the preview to apply solver changes.
+- **CG + Penalty Contact** is the default in **Physics → Solver**. It pairs `CGLinearSolver` with `PenalityContactForceField`, as in the SofaUnity CPU Liver Cut scene. **Contact Stiffness** is SOFA's `contactStiffness` per collision model, with a default of `10`. The default **Time Step** is `0.030` s with `1` **Step per Update**.
+- **CG + Friction Contact** uses `FrictionContactConstraint` with **Contact Friction** set to `0.30`. Choose **Sparse LDL + Friction Contact** for attachments or refined cuts that fail validation in a CG mode. The previously tested Sparse LDL setup uses `0.006` s and `2` steps per update.
+- **Physics → Contact Solver** exposes **Max Iterations** and **Tolerance (10^n)** in the two constraint modes. A lower cap or looser tolerance can reduce contact accuracy. Stop and start the preview to apply solver changes.
 
-If a collider passes through the surface during fast movement, try **Time Step** `0.004 s` with **Steps per Update** `3` to sample the motion more finely within the same 12 ms simulated interval. If you see shallow penetration, try a small **Contact Offset** on that collider. For the supplied flap, `0.25 mm` is a starting point. The offset adds visible clearance. For a scene-wide change, **Contact Distance** sets the target separation while **Alarm Distance** sets the search margin. Use **Debug → Peak constraint iterations** to see whether the iteration cap is being reached before increasing it.
+Fast sphere and Tissue Tool probe motion near a soft body automatically gets extra collision steps within the same simulated interval. For other colliders, **Time Step** `0.004 s` with **Steps per Update** `3` samples motion three times over 12 ms of simulated time. If you see shallow penetration, try a small **Contact Offset**. For the supplied flap, `0.25 mm` is a starting point. The offset adds visible clearance. **Contact Distance** sets the target separation and **Alarm Distance** sets the search margin. The CG modes default to `0.50 mm` and `0.80 mm`, using the values from the [SofaUnity liver scene](https://github.com/InfinyTech3D/SofaUnity/blob/main/Scenes/SofaScenes/liver-HD.scn) in the add-on's millimetre units. Sparse LDL defaults to `0.10 mm` and `0.50 mm`. Explicit distances carry across solver modes. Use **Debug → Peak constraint iterations** to see whether the iteration cap is being reached before increasing it.
+
+**Sim → Material → Rayleigh Stiffness** defaults to `0.045` to reduce elastic ringing after contact. Files with a custom value keep it. Higher damping also slows elastic recovery when you release a tool.
 
 ## Development
 

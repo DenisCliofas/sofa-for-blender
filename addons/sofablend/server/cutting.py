@@ -2,7 +2,7 @@
 import numpy as np
 
 from topology import boundary_triangles, cell_bounds, sphere_hits, triangle_hits
-from server.scene_build import SofaScene
+from server.scene_build import DENSE_BODY_TETS, SofaScene
 
 
 def require_finite(positions, name, role, ids=None):
@@ -38,7 +38,8 @@ class CuttingScene:
     def __init__(self, spec):
         self.spec = spec
         self.attachments = list(pair_attachments(spec)) if spec["attachments"] else []
-        self.bodies = list(spec["bodies"])
+        # Keep each body's FEM formulation stable across the rebuilds caused by cuts.
+        self.bodies = [{**body, "dense_fem": len(body["tets"]) >= DENSE_BODY_TETS} for body in spec["bodies"]]
         self.rest = [np.asarray(body["vertices"], dtype=float) for body in self.bodies]
         self.tets = [np.asarray(body["tets"], dtype=int) for body in self.bodies]
         self.indices = [np.arange(len(body["vertices"])) for body in self.bodies]
@@ -112,7 +113,8 @@ class CuttingScene:
             "refined_mass": refined or body.get("refined_mass", False),
         }
         self.tets[index], self.indices[index], self.lookup[index], self.rest[index] = tets, ids, lookup, rest
-        return {"body": index, "vertices": ids.tolist(), "boundary": boundary.tolist(), "removed": removed,
+        return {"body": index, "vertices": ids.tolist(), "rest": vertices.tolist(),
+                "boundary": boundary.tolist(), "removed": removed,
                 "refined": len(tets) if refined else 0}
 
     def refine(self, entry):

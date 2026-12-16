@@ -25,7 +25,7 @@ def register():
     )
     bpy.types.Object.sofablend_sphere_contact_offset_mm = bpy.props.FloatProperty(
         name="Contact Offset (mm)", min=0, precision=3,
-        description="Extra clearance for contacts on this collider, applied at Play",
+        description="CollisionModel contactDistance for this collider, added to the scene contact distance at Play",
     )
     bpy.types.Object.sofablend_capsule_radius_mm = bpy.props.FloatProperty(
         name="Radius (mm)", default=3, min=0.001, precision=3, update=tools.update_capsule,
@@ -68,6 +68,12 @@ def register():
     grasper_transform.register_keymap()
     for handlers in session.HANDLERS:
         handlers.append(session.stop_before_change)
+    bpy.app.handlers.load_post.append(props.migrate_settings)
+    bpy.app.handlers.save_pre.append(props.save_settings_version)
+    if hasattr(bpy.data, "scenes"):
+        props.migrate_settings()
+    else:
+        bpy.app.timers.register(props.migrate_settings)
 
 
 def unregister():
@@ -77,6 +83,10 @@ def unregister():
     session.stop()
     for handlers in session.HANDLERS:
         handlers.remove(session.stop_before_change)
+    bpy.app.handlers.load_post.remove(props.migrate_settings)
+    bpy.app.handlers.save_pre.remove(props.save_settings_version)
+    if bpy.app.timers.is_registered(props.migrate_settings):
+        bpy.app.timers.unregister(props.migrate_settings)
     del bpy.types.Scene.sofablend
     del bpy.types.Object.sofablend_sphere_radius_mm
     del bpy.types.Object.sofablend_sphere_contact_offset_mm

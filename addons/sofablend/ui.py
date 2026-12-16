@@ -317,7 +317,7 @@ class SOFABLEND_OT_check_runtime(StoppedOperator, bpy.types.Operator):
         try:
             backend = Backend(*backend_paths(context))
             try:
-                runtime = backend.check_runtime()
+                runtime = backend.check_runtime(context.scene.sofablend.solver_mode)
             finally:
                 backend.stop()
         except Exception as error:
@@ -384,6 +384,7 @@ def draw_body_settings(layout, body, enabled):
         if cutting is not None:
             cutting.enabled = enabled
             cutting.prop(body, "cuttable")
+            cutting.prop(body, "cut_material")
             cutting.operator("sofablend.refined_cut")
         header, puncturing = layout.panel("sofablend_puncturing", default_closed=True)
         header.label(text="Puncturing")
@@ -422,18 +423,27 @@ def draw_gmsh_regions(layout, mesh):
 
 
 def draw_physics_settings(layout, settings, enabled):
+    iterative = settings.solver_mode != "DIRECT"
+    penalty_contact = settings.solver_mode == "PENALTY"
+    distances = ("alarm_distance_mm", "contact_distance_mm")
+    friction = "preview_friction" if settings.solver_mode == "ITERATIVE" else "friction"
     sections = (
+        ("linear_solver", "Solver", ("solver_mode",)),
         ("time", "Time & Gravity", ("dt", "substeps", "gravity")),
-        ("contact", "Contact", ("alarm_distance_mm", "contact_distance_mm", "friction")),
-        ("solver", "Contact Solver", ("contact_iterations", "contact_tolerance_exponent")),
+        ("contact", "Contact", distances + (("contact_stiffness",) if penalty_contact else (friction,))),
     )
+    if not penalty_contact:
+        sections += (("contact_solver", "Contact Solver", ("contact_iterations", "contact_tolerance_exponent")),)
     for identifier, title, properties in sections:
-        header, panel = layout.panel(f"sofablend_physics_{identifier}", default_closed=identifier == "solver")
+        header, panel = layout.panel(f"sofablend_physics_{identifier}", default_closed=identifier == "contact_solver")
         header.label(text=title)
         if panel is not None:
             panel.enabled = enabled
             for name in properties:
                 panel.prop(settings, name)
+            if identifier == "linear_solver" and iterative:
+                panel.label(text="Attachments require Sparse LDL", icon="INFO")
+                panel.label(text="Refined cuts may need Sparse LDL", icon="INFO")
 
 
 def draw_timeline(layout, context, current):
@@ -460,6 +470,34 @@ def draw_timeline(layout, context, current):
             layout.operator("sofablend.remove_timeline_cache", icon="X")
 
 
+def draw_debug(layout, current):
+    panel = layout.box()
+    panel.label(text="Debug", icon="CONSOLE")
+    if session.last_failure:
+        panel.operator("sofablend.copy_failure", icon="COPYDOWN")
+    if current is None:
+        panel.label(text="Simulation stopped")
+        return
+    panel.label(text=f"{'Paused' if current.paused else 'Playing'} · {current.steps} steps")
+    panel.label(text=f"Update  {current.update_ms:.2f} ms / {current.interval * 1000:.2f} ms budget")
+    panel.label(text=f"SOFA  {current.solve_ms:.2f} ms")
+    if current.removed_tets:
+        panel.label(text=f"Removed tetrahedra  {current.removed_tets}")
+    if current.refined_tets:
+        panel.label(text=f"Tetrahedra after refined cut  {current.refined_tets}")
+    if current.needles.needles:
+        points = [point for group in current.needles.punctures.values() for point in group]
+        entries = sum(point.entering for point in points)
+        panel.label(text=f"Needle punctures  {entries} entry, {len(points) - entries} exit")
+    panel.label(text=f"Prepare tools  {current.prepare_ms:.2f} ms")
+    panel.label(text=f"Transfer & wait  {current.transfer_ms:.2f} ms")
+    panel.label(text=f"Blender mesh write  {current.write_ms:.2f} ms")
+    if current.recording is not None:
+        panel.label(text=f"Record cache  {current.record_ms:.2f} ms")
+    if current.solver_mode != "PENALTY":
+        panel.label(text=f"Peak constraint iterations  {current.contact_iterations} / {current.contact_limit}")
+
+
 class SOFABLEND_PT_main(bpy.types.Panel):
     bl_label = "SOFA for Blender"
     bl_space_type = "VIEW_3D"
@@ -474,7 +512,7 @@ class SOFABLEND_PT_main(bpy.types.Panel):
         main_tabs = tabs.row(align=True)
         for identifier in ("SIM", "PHYSICS", "TOOLS", "TIMELINE"):
             main_tabs.prop_enum(settings, "tab", identifier)
-        tabs.prop_enum(settings, "tab", "DEBUG", text="", icon="CONSOLE")
+        tabs.prop(settings, "show_debug", text="", icon="CONSOLE", toggle=True)
         if timeline.running_bake is not None:
             bake = timeline.running_bake.bake
             label = f"Baking frame {bake.frame} of {bake.end}" if bake.scene == context.scene else "Baking another scene"
@@ -496,6 +534,8 @@ class SOFABLEND_PT_main(bpy.types.Panel):
             layout.label(text=current.cut_notice, icon="INFO")
         if current is not None and current.refining_cut:
             layout.label(text="Resume Play to finish the cut" if current.paused else "Refining cut…", icon="TIME")
+        if settings.show_debug:
+            draw_debug(layout, current)
         if settings.tab == "SIM":
             fields = layout.column()
             fields.enabled = current is None
@@ -626,29 +666,6 @@ class SOFABLEND_PT_main(bpy.types.Panel):
                     add.operator("sofablend.add_cutter", text="Add Melting Sphere").kind = "MELTER"
         elif settings.tab == "TIMELINE":
             draw_timeline(layout, context, current)
-        elif settings.tab == "DEBUG":
-            if session.last_failure:
-                layout.operator("sofablend.copy_failure", icon="COPYDOWN")
-            if current is None:
-                layout.label(text="Simulation stopped")
-            else:
-                layout.label(text=f"{'Paused' if current.paused else 'Playing'} · {current.steps} steps")
-                layout.label(text=f"Update  {current.update_ms:.2f} ms / {current.interval * 1000:.2f} ms budget")
-                layout.label(text=f"SOFA  {current.solve_ms:.2f} ms")
-                if current.removed_tets:
-                    layout.label(text=f"Removed tetrahedra  {current.removed_tets}")
-                if current.refined_tets:
-                    layout.label(text=f"Tetrahedra after refined cut  {current.refined_tets}")
-                if current.needles.needles:
-                    points = [point for group in current.needles.punctures.values() for point in group]
-                    entries = sum(point.entering for point in points)
-                    layout.label(text=f"Needle punctures  {entries} entry, {len(points) - entries} exit")
-                layout.label(text=f"Prepare tools  {current.prepare_ms:.2f} ms")
-                layout.label(text=f"Transfer & wait  {current.transfer_ms:.2f} ms")
-                layout.label(text=f"Blender mesh write  {current.write_ms:.2f} ms")
-                if current.recording is not None:
-                    layout.label(text=f"Record cache  {current.record_ms:.2f} ms")
-                layout.label(text=f"Peak constraint iterations  {current.contact_iterations} / {current.contact_limit}")
         else:
             draw_physics_settings(layout, settings, current is None)
 

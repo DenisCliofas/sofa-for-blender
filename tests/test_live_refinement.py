@@ -39,6 +39,7 @@ def test():
     flap, sphere = create_demo(scene)
     bpy.data.objects.remove(sphere, do_unlink=True)
     mesh = flap.data
+    mesh.shade_smooth()
     rest = mesh_coordinates(mesh)
     original_tets = list(flap["tets"])
     fixed = np.isclose(np.abs(rest[:, 0]), 10)
@@ -50,6 +51,11 @@ def test():
         cut(current, .0006)
         assert current.refined_tets > len(original_tets) // 4, current.cut_notice
         assert flap.data != mesh
+        assert all(face.use_smooth for face in flap.data.polygons)
+        assert flap.data.materials[1].name == "SOFA Cut Interior"
+        assert {face.material_index for face in flap.data.polygons} == {0, 1}
+        assert any(edge.use_edge_sharp for edge in flap.data.edges)
+        assert flap.data.uv_layers.get("UVMap") is not None
         assert list(flap["tets"]) == original_tets
         after = current.interaction.positions[0].copy()
         assert len(after) > len(rest) and np.isfinite(after).all()
@@ -60,6 +66,7 @@ def test():
         last_count = current.refined_tets
         cut(current, -.0047)
         assert current.refined_tets > last_count, current.cut_notice
+        assert all(face.use_smooth for face in flap.data.polygons)
         step(18)
         assert np.isfinite(current.interaction.positions[0]).all()
     finally:
